@@ -20,13 +20,8 @@ Turn the top edge of your Windows 10/11 screen into an always-ready productivity
 </p>
 
 <p>
-  <a href="https://github.com/sponsors/neutron420">
-    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
-  </a>
-  &nbsp;
-  <a href="https://www.buymeacoffee.com/RiteshSingh">
-    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
-  </a>
+  <a href="https://github.com/sponsors/neutron420"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
+  <a href="https://www.buymeacoffee.com/RiteshSingh"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" /></a>
 </p>
 
 </div>
@@ -97,13 +92,8 @@ Clipdesk runs locally with zero telemetry or user accounts. Optional features su
 Clipdesk is free and open source. If it earns a spot on your desktop, consider supporting development:
 
 <p>
-  <a href="https://github.com/sponsors/neutron420">
-    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
-  </a>
-  &nbsp;
-  <a href="https://www.buymeacoffee.com/RiteshSingh">
-    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
-  </a>
+  <a href="https://github.com/sponsors/neutron420"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
+  <a href="https://www.buymeacoffee.com/RiteshSingh"><img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" /></a>
 </p>
 
 ---
