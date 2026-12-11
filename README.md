@@ -9,23 +9,23 @@
 Turn the top edge of your Windows 10/11 screen into an always-ready productivity hub — with live AI agent activity, notification history, synced music & lyrics, volume/brightness HUD, focus timer, and drag-and-drop file shelf.
 
 <p>
-  <img src="https://img.shields.io/badge/Electron-47848F?style=flat&logo=electron&logoColor=white" alt="Electron" />
-  <img src="https://img.shields.io/badge/Next.js-000000?style=flat&logo=nextdotjs&logoColor=white" alt="Next.js" />
-  <img src="https://img.shields.io/badge/React-20232A?style=flat&logo=react&logoColor=61DAFB" alt="React" />
-  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white" alt="TypeScript" />
-  <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=flat&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
-  <img src="https://img.shields.io/badge/C%23_%2F_WinRT-512BD4?style=flat&logo=dotnet&logoColor=white" alt="C# / WinRT" />
-  <img src="https://img.shields.io/badge/Windows_10_%2F_11-0078D6?style=flat&logo=windows&logoColor=white" alt="Windows 10 / 11" />
-  <img src="https://img.shields.io/badge/MIT_License-C026D3?style=flat" alt="MIT License" />
+  <img src="https://img.shields.io/badge/Electron-47848F?style=plastic&logo=electron&logoColor=white" alt="Electron" />
+  <img src="https://img.shields.io/badge/Next.js-000000?style=plastic&logo=nextdotjs&logoColor=white" alt="Next.js" />
+  <img src="https://img.shields.io/badge/React-20232A?style=plastic&logo=react&logoColor=61DAFB" alt="React" />
+  <img src="https://img.shields.io/badge/TypeScript-3178C6?style=plastic&logo=typescript&logoColor=white" alt="TypeScript" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=plastic&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/C%23_%2F_WinRT-512BD4?style=plastic&logo=dotnet&logoColor=white" alt="C# / WinRT" />
+  <img src="https://img.shields.io/badge/Windows_10_%2F_11-0078D6?style=plastic&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0wIDMuNDQ5TDkuNzUgMi4xdjkuNDUxSDBtMTAuOTQ5LTkuNjAyTDI0IDB2MTEuNEgxMC45NDlNMCAxMi42aDkuNzV2OS40NTFMMCAyMC42OTlNMTAuOTQ5IDEyLjZIMjRWMjRsLTEyLjktMS44MDEiLz48L3N2Zz4%3D" alt="Windows 10 / 11" />
+  <img src="https://img.shields.io/badge/MIT_License-C026D3?style=plastic&logo=opensourceinitiative&logoColor=white" alt="MIT License" />
 </p>
 
 <p>
   <a href="https://github.com/sponsors/neutron420">
-    <img src="https://img.shields.io/badge/Sponsor-GitHub_Sponsors-ea4aaa?style=flat&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
+    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
   </a>
   &nbsp;
-  <a href="https://buymeacoffee.com/neutron420">
-    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-Support-FFDD00?style=flat&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
+  <a href="https://www.buymeacoffee.com/RiteshSingh">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
   </a>
 </p>
 
@@ -98,20 +98,12 @@ Clipdesk is free and open source. If it earns a spot on your desktop, consider s
 
 <p>
   <a href="https://github.com/sponsors/neutron420">
-    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-%E2%9D%A4-ea4aaa?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="GitHub Sponsors" />
+    <img src="https://img.shields.io/badge/Sponsor_on_GitHub-ea4aaa?style=plastic&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" />
   </a>
   &nbsp;
-  <a href="https://buymeacoffee.com/neutron420">
-    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
+  <a href="https://www.buymeacoffee.com/RiteshSingh">
+    <img src="https://img.shields.io/badge/Buy_Me_a_Coffee-FFDD00?style=plastic&logo=buymeacoffee&logoColor=000000" alt="Buy Me a Coffee" />
   </a>
-</p>
-
-<p align="center">
-  <iframe src="https://github.com/sponsors/neutron420/button" title="Sponsor neutron420" height="32" width="114" style="border: 0; border-radius: 6px;"></iframe>
-</p>
-
-<p align="center">
-  <iframe src="https://github.com/sponsors/neutron420/card" title="Sponsor neutron420" height="225" width="600" style="border: 0;"></iframe>
 </p>
 
 ---
