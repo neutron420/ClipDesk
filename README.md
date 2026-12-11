@@ -106,6 +106,14 @@ Clipdesk is free and open source. If it earns a spot on your desktop, consider s
   </a>
 </p>
 
+<p align="center">
+  <iframe src="https://github.com/sponsors/neutron420/button" title="Sponsor neutron420" height="32" width="114" style="border: 0; border-radius: 6px;"></iframe>
+</p>
+
+<p align="center">
+  <iframe src="https://github.com/sponsors/neutron420/card" title="Sponsor neutron420" height="225" width="600" style="border: 0;"></iframe>
+</p>
+
 ---
 
 <div align="center">
