@@ -1,0 +1,51 @@
+appId: com.neutron420.clipdesk
+productName: Clipdesk
+copyright: Copyright © 2026 Ritesh Kumar Singh
+directories:
+  output: dist
+  buildResources: resources
+files:
+  - from: .
+    filter:
+      - package.json
+      - app
+extraResources:
+  - from: native/notifications/ClipdeskNotifications.exe
+    to: notifications/ClipdeskNotifications.exe
+# Updates: `latest.yml` is published beside the installer and the installed
+# app reads it (main/updater.ts). Keep appId unchanged, or an update installs
+# as a second app.
+publish:
+  provider: github
+  owner: neutron420
+  repo: clipdesk
+  # Your releases are tagged 0.2.0, not v0.2.0; keep new ones the same.
+  vPrefixedTagName: false
+win:
+  # nsis: the GitHub download (self-updating). appx: the Microsoft Store
+  # package, uploaded to Partner Center, where Microsoft signs it.
+  target:
+    - nsis
+    - appx
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  # Shown before installing; the user must accept it to continue.
+  license: resources/license.txt
+# The Store package. Identity values from Partner Center →
+# your app → Product management → Product identity, copied exactly.
+# Tile images are in resources/appx (made by scripts/make-icon.cjs).
+appx:
+  identityName: neutron420.Clipdesk
+  publisher: CN=Ritesh Kumar Singh
+  publisherDisplayName: Ritesh Kumar Singh
+  applicationId: Clipdesk
+  displayName: Clipdesk
+  backgroundColor: "#111113"
+  languages:
+    - en-US
+  # Declares a Windows startup task: Store apps cannot register themselves
+  # the way the installer does. Users switch it in Settings → Apps → Startup.
+  addAutoLaunchExtension: true
+  customManifestPath: resources/appx/appxmanifest.xml

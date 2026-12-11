@@ -1,0 +1,176 @@
+@import 'tailwindcss';
+
+/* ---------------------------------------------------------------------------
+   Corner radius, in one place.
+
+   Change a value here and every surface that uses it follows — the widget
+   cards, their controls, and the notch shell itself.
+
+   The notch is the exception that cannot live purely in CSS: its radius is
+   animated by Motion in NotchChassis.tsx, which needs numbers rather than
+   custom properties. Those two values are read from here at runtime, so this
+   file stays the single source.
+   --------------------------------------------------------------------------- */
+@theme {
+  /* Widget cards — the panels inside the notch. */
+  --radius-card: 16px;
+
+  /* Controls inside a card: buttons, inputs, task rows. */
+  --radius-control: 10px;
+
+  /* Small affordances: icon buttons, chips. */
+  --radius-chip: 8px;
+
+  /* The notch shell. Only its bottom corners round; the top edge sits flush
+     against the screen edge. */
+  --radius-notch-closed: 14px;
+  --radius-notch-open: 30px;
+}
+
+@layer base {
+
+  html,
+  body,
+  #__next {
+    @apply bg-transparent text-white m-0 p-0 overflow-hidden select-none w-full h-full;
+    /* Every number in the notch is a reading that changes; digits must not
+       jiggle the layout as they tick. */
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Hide Next.js dev overlays & Turbo indicator */
+nextjs-portal,
+[data-nextjs-toast],
+[data-nextjs-dialog-overlay],
+#__next-build-watcher {
+  display: none !important;
+}
+
+/* Sleek minimalist scrollbar */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* Marquee for overflowing track titles. Holds at each end so the text can
+   actually be read before it moves on. */
+@keyframes notch-marquee {
+
+  0%,
+  20% {
+    transform: translateX(0);
+  }
+
+  50%,
+  70% {
+    transform: translateX(var(--marquee-distance));
+  }
+
+  100% {
+    transform: translateX(0);
+  }
+}
+/* ---------------------------------------------------------------------------
+   Glass surfaces.
+
+   There is nothing behind these but the notch's own black, so backdrop-blur
+   has nothing to work on. The glass reads instead from layered translucency:
+   a gradient face that is lighter at the top, a hairline that catches light
+   along the top edge, and a soft drop shadow to lift it off the shell.
+   --------------------------------------------------------------------------- */
+.glass {
+  position: relative;
+  background:
+    linear-gradient(
+      155deg,
+      rgba(255, 255, 255, 0.055) 0%,
+      rgba(255, 255, 255, 0.018) 42%,
+      rgba(255, 255, 255, 0.006) 100%
+    ),
+    rgba(6, 6, 8, 0.82);
+  backdrop-filter: blur(26px) saturate(1.6);
+  -webkit-backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow:
+    0 12px 40px -14px rgba(0, 0, 0, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+
+
+/* Content needs to sit above both pseudo-elements. */
+.glass > * {
+  position: relative;
+  z-index: 1;
+}
+
+.glass-control {
+  background: rgba(255, 255, 255, 0.032);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-control:hover {
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.085);
+}
+
+/* ---------------------------------------------------------------------------
+   Frost: the glance cards.
+
+   The face itself (a light gradient) is set inline by the Tile, so a card can
+   lay its own colour under it. This holds everything else the material needs:
+   the blur that makes what is behind it bleed through, a sheen in the corner
+   and a hairline ring.
+   --------------------------------------------------------------------------- */
+.frost {
+  position: relative;
+  backdrop-filter: blur(24px) saturate(1.7);
+  -webkit-backdrop-filter: blur(24px) saturate(1.7);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055),
+    0 14px 34px -22px rgba(0, 0, 0, 0.9);
+}
+
+.frost::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 80% at 8% -12%, rgba(255, 255, 255, 0.11), transparent 55%);
+}
+
+.frost-thin {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.075),
+    0 10px 28px -22px rgba(0, 0, 0, 0.8);
+}
+
+.frost-thin::after {
+  background: radial-gradient(110% 70% at 8% -12%, rgba(255, 255, 255, 0.07), transparent 55%);
+}
+
+.frost > * {
+  position: relative;
+  z-index: 1;
+}
