@@ -12,6 +12,7 @@
  * electron-updater verify them too.
  */
 import { app, BrowserWindow, ipcMain, powerMonitor } from 'electron'
+import { isKeepingAwake } from './keepAwake'
 // A namespace import, read both ways, because the two builds load this
 // CommonJS package differently and each broke on one form:
 // - packaged (real ES module import): its exports sit under `default`, and a
@@ -69,7 +70,7 @@ export function startUpdater() {
     publish({ status: 'ready', version, next: info.version })
     clearInterval(away)
     away = setInterval(() => {
-      if (powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return
+      if (isKeepingAwake() || powerMonitor.getSystemIdleTime() < AWAY_SECONDS) return
       clearInterval(away)
       autoUpdater.quitAndInstall(true, true)
     }, 15_000)

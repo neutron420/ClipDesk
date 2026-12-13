@@ -6,15 +6,12 @@ import { DockSideContext, RailButton, railLabel, type DockSide } from './ViewSwi
 /** The top bar: the notch itself when closed. Open, the controls live on the
  *  rail beside the notch, so the bar shrinks to a sliver of top margin. */
 export const BAR_CLOSED = 30
-export const BAR_OPEN = 6
+export const BAR_OPEN = 38
 /** Closed and minimized/tucked on fullscreen or maximized apps: a slim hairline at the top edge. */
 const BAR_TUCKED = 5
 const WIDTH_TUCKED = 132
-/** The open notch's padding around its content: tight and even on every side
- *  (the sliver of bar plus PAD_TOP makes the top match). Views size themselves
- *  as content + CHROME_X / CHROME_Y. */
-export const PAD = 12
-const PAD_TOP = PAD - BAR_OPEN
+export const PAD = 10
+const PAD_TOP = 9
 export const CHROME_X = PAD * 2
 export const CHROME_Y = BAR_OPEN + PAD_TOP + PAD
 
@@ -22,10 +19,10 @@ export const CHROME_Y = BAR_OPEN + PAD_TOP + PAD
 const LEAVE_MARGIN = 48
 /** Past the margin but not moving (a quick flick away, then stillness): how
  *  long before the notch lets go anyway. */
-const AWAY_STILL_MS = 700
+const AWAY_STILL_MS = 260
 
-/** The notch's spring: snappy, barely overshoots. */
-const spring = { type: 'spring' as const, stiffness: 400, damping: 30 }
+/** The notch's spring: silky smooth, crisp, barely overshoots. */
+const spring = { type: 'spring' as const, stiffness: 520, damping: 36, mass: 0.78 }
 
 /**
  * Motion animates numbers, not custom properties, so the notch radius cannot
@@ -43,23 +40,22 @@ import type { NotchStyle } from '../widgets/SettingsPanel'
 import { Backdrop } from './Backdrop'
 
 interface NotchChassisProps {
-  /** The collapsed bar's content. A function gets the open state, for content
-   *  that should step aside once the notch opens. */
+  /** The collapsed bar's content. */
   children?: React.ReactNode | ((isOpen: boolean) => React.ReactNode)
-  /** Rendered only while expanded, below the collapsed bar. */
+  /** Integrated top header bar rendered inside the notch shell when open. */
+  header?: (controls: { isPinned: boolean; togglePin: () => void; close: () => void }) => React.ReactNode
+  /** Rendered only while expanded, below the top bar. */
   expandedContent?: React.ReactNode
   /** Must stay under STRIP_HEIGHT in main.ts, or the window clips it. */
   expandedWidth?: number
   expandedHeight?: number
-  /** Rendered behind everything, inside the shell's rounded clip. Receives the
-   *  open state so it can stay out of the way while collapsed. */
+  /** Rendered behind everything, inside the shell's rounded clip. */
   ambient?: (isOpen: boolean) => React.ReactNode
-  /** The dock's circles, views and controls, floating under the notch while
-   *  it is open. The lock is added at its end. */
+  /** Optional legacy rail slot (kept optional so AppsRow/modals work seamlessly). */
   rail?: React.ReactNode
-  /** Where the dock sits. */
+  /** Where any rail sits. */
   dockSide?: DockSide
-  /** A bar floating under the notch while open (the apps), below the dock if that is under it too. */
+  /** A bar floating under the notch while open (the apps). */
   below?: React.ReactNode
   /** Where that bar sits: under the notch, or hanging beside it. */
   belowSide?: 'left' | 'right' | 'bottom'
@@ -79,6 +75,10 @@ interface NotchChassisProps {
   forceClosedPill?: boolean
   /** Closed-notch pill widens slightly to fit the Bell + unread badge. */
   bellActive?: boolean
+  /** Closed-notch expands briefly to confirm a saved bookmark. */
+  bookmarkToastActive?: boolean
+  /** Closed-notch widens slightly while a browser link is dragged over it. */
+  linkDropActive?: boolean
   /** Increment to open the notch programmatically (e.g. clicking closed-notch Bell). */
   openKey?: number
   /** How big the dock's buttons and icons are, 1 = default. Its labels keep their size. */
@@ -86,6 +86,10 @@ interface NotchChassisProps {
   className?: string
   /** Material / theme appearance of the notch shell. */
   notchStyle?: NotchStyle
+  /** Optional minimal pill rendered beside the closed notch (e.g., running Focus timer). */
+  sideWidget?: React.ReactNode
+  /** Which side of the closed notch hosts `sideWidget`. Defaults to right. */
+  sideWidgetAlign?: 'left' | 'right'
 }
 
 /** The little inverted corners where the notch meets the screen's edge, and
@@ -142,6 +146,7 @@ const QuitButton: React.FC = () => (
  */
 export const NotchChassis: React.FC<NotchChassisProps> = ({
   children,
+  header,
   expandedContent,
   expandedWidth = 340,
   expandedHeight = 132,
@@ -158,10 +163,14 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   agentActive = false,
   forceClosedPill = false,
   bellActive = false,
+  bookmarkToastActive = false,
+  linkDropActive = false,
   openKey = 0,
   dockScale = 1,
   className = '',
   notchStyle = 'black',
+  sideWidget,
+  sideWidgetAlign = 'right',
 }) => {
   const [isHovered, setIsHovered] = useState(false)
 
@@ -169,7 +178,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   const [isPinned, setIsPinned] = useState(false)
 
   const isOpen = isHovered || isPinned || keepOpen
-  const sliver = tucked && !isOpen && !hudActive && !forceClosedPill
+  const sliver = tucked && !isOpen && !hudActive && !forceClosedPill && !bookmarkToastActive && !linkDropActive
   // Locked open, the dock and apps bar step away until the pointer is back on
   // the notch, so a pinned notch is just its content. Hovering brings them
   // back, and with them the lock to unpin.
@@ -223,6 +232,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   useEffect(() => {
     if (!closeKey) return
     setHover(false)
+    setIsPinned(false)
   }, [closeKey])
 
   useEffect(() => {
@@ -318,7 +328,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
       clearTimeout(late)
       clearInterval(tick)
     }
-  }, [isOpen, expandedWidth, expandedHeight, dockSide, belowSide, sliver, hudActive, agentActive, bellActive])
+  }, [isOpen, expandedWidth, expandedHeight, dockSide, belowSide, sliver, hudActive, agentActive, bellActive, bookmarkToastActive, linkDropActive])
 
   useEffect(() => {
     window.bridge?.send('notch:pinned', isPinned)
@@ -348,17 +358,49 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   }
 
   return (
-    <motion.div
-      ref={shellRef}
-      onMouseEnter={onEnter}
+    <div className="relative">
+      <motion.div
+        ref={shellRef}
+        onMouseEnter={onEnter}
       // A drag opens it like a hover, without locking it. Leaving is left to the
       // pointer watch below, which follows a drag too: dragleave fires on every
       // child the drag crosses, so closing on it made the notch flicker.
-      onDragEnter={onEnter}
+      onDragEnter={(event) => {
+        const types = Array.from(event.dataTransfer?.types ?? [])
+        const isUrlDrag =
+          !types.includes('Files') &&
+          (types.includes('text/uri-list') || types.includes('URL') || types.includes('text/x-moz-url'))
+        if (isUrlDrag && !isOpen) return
+        onEnter()
+      }}
       initial={false}
       animate={{
-        width: isOpen ? expandedWidth : hudActive ? 304 : sliver ? WIDTH_TUCKED : agentActive ? (bellActive ? 320 : 306) : bellActive ? 284 : 240,
-        height: isOpen ? expandedHeight : hudActive ? 38 : sliver ? BAR_TUCKED : BAR_CLOSED,
+        width: isOpen
+          ? expandedWidth
+          : bookmarkToastActive
+            ? 258
+            : linkDropActive
+              ? 248
+              : hudActive
+                ? 304
+                : sliver
+                  ? WIDTH_TUCKED
+                  : agentActive
+                    ? (bellActive ? 320 : 306)
+                    : bellActive
+                      ? 284
+                      : 240,
+        height: isOpen
+          ? expandedHeight
+          : bookmarkToastActive
+            ? 56
+            : linkDropActive
+              ? 46
+              : hudActive
+                ? 38
+                : sliver
+                  ? BAR_TUCKED
+                  : BAR_CLOSED,
       }}
       transition={spring}
       // The dock reads these: its buttons and icons grow, its label text does not.
@@ -374,8 +416,8 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
         ref={mainRef}
         initial={false}
         animate={{
-          borderBottomLeftRadius: isOpen ? radius.open : hudActive ? 16 : sliver ? 6 : radius.closed,
-          borderBottomRightRadius: isOpen ? radius.open : hudActive ? 16 : sliver ? 6 : radius.closed,
+          borderBottomLeftRadius: isOpen ? radius.open : bookmarkToastActive || linkDropActive || hudActive ? 16 : sliver ? 6 : radius.closed,
+          borderBottomRightRadius: isOpen ? radius.open : bookmarkToastActive || linkDropActive || hudActive ? 16 : sliver ? 6 : radius.closed,
         }}
         transition={spring}
         className={`relative isolate w-full h-full text-white overflow-hidden flex flex-col
@@ -392,17 +434,37 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
 
         {ambient?.(isOpen)}
 
-        {/* The bar is the notch when closed, and a toolbar when open: it grows
-            so the tabs and buttons in it get air rather than filling it. */}
+        {/* The top bar: collapsed status when closed, or integrated Clipdesk header when open. */}
         <motion.div
-          // No click-to-lock here: clicking the bar locked the notch open by
-          // surprise. Locking is only the lock button on the dock.
           initial={false}
-          animate={{ height: isOpen ? BAR_OPEN : hudActive ? 38 : sliver ? BAR_TUCKED : BAR_CLOSED }}
+          animate={{
+            height: isOpen
+              ? (header ? BAR_OPEN : 6)
+              : bookmarkToastActive
+                ? 52
+                : linkDropActive
+                  ? 44
+                  : hudActive
+                    ? 36
+                    : sliver
+                      ? BAR_TUCKED
+                      : BAR_CLOSED,
+          }}
           transition={spring}
-          className={`shrink-0 flex items-center relative ${sliver ? 'justify-center px-0' : 'justify-between px-5'}`}
+          className={`relative z-30 shrink-0 flex items-center ${
+            isOpen ? 'justify-between px-2.5 pt-1' : sliver ? 'justify-center px-0' : bookmarkToastActive ? 'justify-between px-4' : 'justify-between px-5'
+          }`}
         >
-          {sliver ? (
+          {isOpen && header ? (
+            header({
+              isPinned,
+              togglePin: () => setIsPinned((p) => !p),
+              close: () => {
+                setIsHovered(false)
+                setIsPinned(false)
+              },
+            })
+          ) : sliver ? (
             <span className="h-[2px] w-9 rounded-full bg-white/30" />
           ) : (
             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -415,21 +477,21 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
           {isOpen && expandedContent && (
             <motion.div
               // No blur: a filter repaints the whole content every frame and stuttered.
-              initial={{ opacity: 0, scale: 0.95 }}
+              initial={{ opacity: 0, scale: 0.97 }}
               animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              transition={{ ...spring, opacity: { duration: 0.15 } }}
+              exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.1 } }}
+              transition={{ ...spring, opacity: { duration: 0.1 } }}
               // Laid out once at the open size, centred, and only uncovered as
               // the shell springs around it. Sized by the shell instead, it was
               // laid out and repainted on every frame of the spring.
               className="absolute"
               style={{
-                top: BAR_OPEN,
+                top: header ? BAR_OPEN : 6,
                 left: '50%',
                 marginLeft: -expandedWidth / 2,
                 width: expandedWidth,
-                height: expandedHeight - BAR_OPEN,
-                padding: `${PAD_TOP}px ${PAD}px ${PAD}px`,
+                height: expandedHeight - (header ? BAR_OPEN : 6),
+                padding: `${header ? PAD_TOP : 2}px ${PAD}px ${PAD}px`,
                 willChange: 'opacity, transform',
               }}
             >
@@ -545,6 +607,24 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
           </div>
         ))}
       </DockSideContext.Provider>
-    </motion.div>
+      </motion.div>
+
+      <AnimatePresence>
+        {!isOpen && !sliver && sideWidget && (
+          <motion.div
+            key="side-widget"
+            initial={{ opacity: 0, scale: 0.9, x: sideWidgetAlign === 'right' ? -8 : 8 }}
+            animate={{ opacity: 1, scale: 1, x: 0 }}
+            exit={{ opacity: 0, scale: 0.9, x: sideWidgetAlign === 'right' ? -8 : 8, transition: { duration: 0.14 } }}
+            transition={spring}
+            className={`pointer-events-none absolute top-[2px] z-20 ${
+              sideWidgetAlign === 'right' ? 'left-full ml-[10px]' : 'right-full mr-[10px]'
+            }`}
+          >
+            {sideWidget}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   )
 }

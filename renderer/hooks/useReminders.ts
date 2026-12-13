@@ -2,21 +2,26 @@ import { useEffect, useRef, useState } from 'react'
 import { onStoreChange } from '../lib/store'
 import { time12 } from '../lib/time'
 
-export type Reminder = { id: string; at: number; message: string }
+export type Reminder = {
+  id: string
+  at: number
+  message: string
+  meetingUrl?: string
+  category?: string
+  durationMin?: number
+  kind?: 'event' | 'reminder'
+}
 
-/**
- * Reminders: a time, and an optional line to be reminded of.
- *
- * Stored like the tasks (one list, synced across every notch). A reminder
- * stays in the list until it is dismissed or snoozed, so one that came due
- * while the app was closed is still waiting when it opens.
- */
 export interface ReminderStore {
   /** Soonest first. */
   reminders: Reminder[]
   /** The earliest reminder whose time has come, or null. */
   due: Reminder | null
-  add: (at: number, message: string) => void
+  add: (
+    at: number,
+    message: string,
+    opts?: { meetingUrl?: string; category?: string; durationMin?: number; kind?: 'event' | 'reminder' },
+  ) => void
   remove: (id: string) => void
   snooze: (id: string, minutes: number) => void
 }
@@ -44,20 +49,33 @@ export function useReminders(): ReminderStore {
     void window.bridge?.invoke('store:set', 'reminders', list)
   }, [list])
 
-  // Wakes when the next one is due rather than polling. A timer paused by
-  // sleep fires on wake, so a reminder missed asleep still comes, late.
+  // Wakes when the next reminder or 5-min pre-meeting window is due.
   useEffect(() => {
-    const next = Math.min(...list.map((r) => r.at).filter((at) => at > now))
+    const triggers = list.flatMap((r) => (r.meetingUrl ? [r.at - 5 * 60_000, r.at] : [r.at]))
+    const next = Math.min(...triggers.filter((at) => at > now))
     if (!Number.isFinite(next)) return
     const timer = setTimeout(() => setNow(Date.now()), Math.min(next - Date.now() + 50, 2 ** 31 - 1))
     return () => clearTimeout(timer)
   }, [list, now])
 
   const reminders = [...list].sort((a, b) => a.at - b.at)
+  const due = reminders.find((r) => (r.meetingUrl ? r.at - 5 * 60_000 <= now : r.at <= now)) ?? null
   return {
     reminders,
-    due: reminders.find((r) => r.at <= now) ?? null,
-    add: (at, message) => setList((prev) => [...prev, { id: crypto.randomUUID(), at, message: message.trim() }]),
+    due,
+    add: (at, message, opts) =>
+      setList((prev) => [
+        ...prev,
+        {
+          id: crypto.randomUUID(),
+          at,
+          message: message.trim(),
+          ...(opts?.meetingUrl?.trim() ? { meetingUrl: opts.meetingUrl.trim() } : {}),
+          ...(opts?.category?.trim() ? { category: opts.category.trim() } : {}),
+          ...(typeof opts?.durationMin === 'number' && opts.durationMin > 0 ? { durationMin: opts.durationMin } : {}),
+          ...(opts?.kind ? { kind: opts.kind } : {}),
+        },
+      ]),
     remove: (id) => setList((prev) => prev.filter((r) => r.id !== id)),
     snooze: (id, minutes) => setList((prev) => prev.map((r) => (r.id === id ? { ...r, at: Date.now() + minutes * 60_000 } : r))),
   }

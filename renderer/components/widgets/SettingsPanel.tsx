@@ -1,22 +1,15 @@
 import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { BotAvatar, type BotAvatarType } from 'bot-avatars'
-import { Bell, Bot, ChevronDown, Heart, ImagePlus, LayoutGrid, type LucideIcon, MapPin, PanelsTopLeft, Search, Settings as Cog, Shapes, X } from 'lucide-react'
-import { usePhoto } from '../../hooks/usePhoto'
-import type { ProviderLimits } from '../../hooks/useAiLimits'
-import type { WidgetCity } from '../../hooks/useWeather'
+import { Bell, Heart, ChevronDown, LayoutGrid, type LucideIcon, PanelsTopLeft, Settings as Cog } from 'lucide-react'
 import { useNotifications } from '../../hooks/useNotifications'
 import { AppBrandIcon } from './AppBrandIcon'
-import { limitChoices, visibleLimits } from './AiOrbs'
-import { cardCount, MAX_CARDS } from '../../lib/glance'
 import type { DockSide } from '../notch/ViewSwitcher'
 import type { AppsSide, DeskApps } from './AppsRow'
-import { COMPANION_MODES, COMPANION_SLEEPS, type CompanionMode, type CompanionSleeps } from './CompanionTile'
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 34 }
 
 /** The page's content height; the notch's Settings size follows it. */
-export const SETTINGS_PANE = 312
+export const SETTINGS_PANE = 276
 
 /** Default, a soft charcoal notch; Glass, a live blur of what is behind. */
 export type NotchStyle = 'black' | 'glass'
@@ -24,72 +17,33 @@ export type NotchStyle = 'black' | 'glass'
 /** Left, centre or right along the top edge. */
 export type NotchAlign = 'left' | 'center' | 'right'
 
-/** A bot, or the user's own photo. */
-export type Avatar = BotAvatarType | 'photo'
-
 export interface Settings {
-  /** What the glance shows. */
   showMusic: boolean
   showTasks: boolean
-  showAvatar: boolean
   showFocus: boolean
-  showAiUsage: boolean
-  /** The Right now card: apps on the mic or camera, and the battery, while there are any. */
-  showStatus: boolean
   ambientVideo: boolean
   startOnBoot: boolean
   notchStyle: NotchStyle
-  /** Where the notch sits along the top of the screen. */
   notchAlign?: NotchAlign
-  /** Where the dock of views and controls sits around the notch. */
   dockSide: DockSide
-  /** Views taken off the dock ('glance', 'widgets', 'desk', 'files'); Settings and the lock always stay. */
   hiddenViews: string[]
-  /** What the closed notch shows on its right; 'screen' needs ScreenWise installed. */
-  collapsedRight: 'time' | 'ai' | 'screen'
-  /** Open the notch on each new screenshot. */
+  workspaceCards?: WorkspaceCardId[]
   catchScreenshots: boolean
-  /** Expand closed notch pill briefly when volume/brightness changes. */
   showHud?: boolean
-  /** Live coding-agent status in notch (Codex, Claude Code, Antigravity). */
   showAgentActivity?: boolean
-  /** The apps bar under the notch: Windows' most used, your favourites, or none. */
   deskApps: DeskApps
-  /** Favourite apps, by AppUserModelID, in the order they were added. */
   favoriteApps: string[]
-  /** The views the apps bar floats under: 'glance', 'desk', 'files' (the Shelf). */
   appsOn: string[]
-  /** Where the apps bar sits; 'auto' puts it on the right when the tabs dock is at the bottom, else under the notch. */
   appsSide: AppsSide | 'auto'
-  avatar: Avatar
-  /** What the companion is for: one mode at a time. */
-  companionMode: CompanionMode
-  /** When the companion sleeps. */
-  companionSleeps: CompanionSleeps
-  /** How long a focus session runs, in minutes (fractions for seconds). */
   focusMinutes: number
-  /** AI limits switched off, by key ("Claude-SESSION"). Hidden rather than
-   *  shown, so a limit a tool adds later appears without asking. */
-  hiddenLimits: string[]
-  /** The monitor Clipdesk appears on: 'primary', 'all', or a display ID string. */
+  timerSound?: boolean
   selectedDisplayId?: string
-  /** Hide Clipdesk when another app enters fullscreen. */
   hideOnFullscreen?: boolean
-  /** Shrink the closed notch to a sliver while a browser is in front, so it
-   *  does not cover tabs; hovering opens it as usual. */
   tuckForBrowsers?: boolean
-  /** Shrink like that over every maximized app, so title bars stay visible. */
   shrinkOverApps?: boolean
-  /** Or only over these apps, by process name ("Notion", "Figma"). */
   shrinkApps?: string[]
-  /** Leave the notch out of screenshots and screen sharing. */
   hideInScreenshots?: boolean
-  /** The dock's buttons and icons, for screens where they come out small. */
   dockSize?: DockSize
-  /** Selected city for Weather and City clock widgets. */
-  widgetCity?: WidgetCity | null
-  /** Temperature unit for Weather widget. */
-  tempUnit?: 'C' | 'F'
 }
 
 export type DockSize = 'default' | 'large' | 'larger'
@@ -98,17 +52,14 @@ export const DOCK_SCALE: Record<DockSize, number> = { default: 1, large: 1.25, l
 export const DEFAULT_SETTINGS: Settings = {
   showMusic: true,
   showTasks: true,
-  showAvatar: true,
   showFocus: false,
-  showAiUsage: true,
-  showStatus: false,
   ambientVideo: true,
   startOnBoot: true,
   notchStyle: 'black',
   notchAlign: 'center',
   dockSide: 'bottom',
   hiddenViews: [],
-  collapsedRight: 'time',
+  workspaceCards: ['tasks', 'focus', 'notepad', 'calendar'],
   catchScreenshots: true,
   showHud: true,
   showAgentActivity: true,
@@ -116,11 +67,8 @@ export const DEFAULT_SETTINGS: Settings = {
   favoriteApps: [],
   appsOn: ['files'],
   appsSide: 'auto',
-  avatar: 'ghost',
-  companionMode: 'time',
-  companionSleeps: 'time',
-  focusMinutes: 25,
-  hiddenLimits: [],
+  focusMinutes: 45,
+  timerSound: true,
   selectedDisplayId: 'primary',
   hideOnFullscreen: true,
   tuckForBrowsers: false,
@@ -128,20 +76,25 @@ export const DEFAULT_SETTINGS: Settings = {
   shrinkApps: [],
   hideInScreenshots: false,
   dockSize: 'default',
-  widgetCity: null,
-  tempUnit: 'C',
 }
 
-/** The bots on offer: a short, varied few rather than all eighteen. */
-const BOTS: BotAvatarType[] = ['ghost', 'cat', 'blob', 'clover', 'droid', 'alien', 'cloud']
+export type WorkspaceCardId = 'tasks' | 'focus' | 'notepad' | 'calendar'
 
-/** The five views, by the ids the notch uses. */
+const WORKSPACE_CARD_OPTIONS: { id: WorkspaceCardId; label: string; detail: string }[] = [
+  { id: 'tasks', label: "Today's tasks", detail: 'Task list, priorities, and subtasks' },
+  { id: 'focus', label: 'Focus timer', detail: 'Dot-matrix countdown linked to your tasks' },
+  { id: 'notepad', label: 'Notepad', detail: 'Quick notes and scratchpad with copy' },
+  { id: 'calendar', label: 'Calendar & reminders', detail: '7-day strip, meetings and scheduled reminders' },
+]
+
+/** Switchable top-bar tabs by view id. */
 const VIEWS = [
-  { id: 'glance', label: 'Home' },
-  { id: 'music', label: 'Spotify' },
-  { id: 'widgets', label: 'Widgets' },
-  { id: 'desk', label: 'Focus & tasks' },
+  { id: 'workspace', label: 'Workspace' },
+  { id: 'desk', label: 'Week' },
+  { id: 'insights', label: 'Insights' },
   { id: 'files', label: 'Files' },
+  { id: 'bookmarks', label: 'Bookmarks' },
+  { id: 'music', label: 'Spotify' },
 ] as const
 
 const halt = (event: React.SyntheticEvent) => event.stopPropagation()
@@ -327,100 +280,6 @@ const AppPicker: React.FC<{ apps: string[]; onChange: (apps: string[]) => void }
   )
 }
 
-/** Searchable city picker for the Widgets weather & city clock cards. */
-const CityPicker: React.FC<{ city: WidgetCity | null | undefined; onChange: (city: WidgetCity | null) => void }> = ({
-  city,
-  onChange,
-}) => {
-  const [query, setQuery] = useState('')
-  const [results, setResults] = useState<WidgetCity[]>([])
-  const [searching, setSearching] = useState(false)
-
-  useEffect(() => {
-    const trimmed = query.trim()
-    if (trimmed.length < 2) {
-      setResults([])
-      return
-    }
-    let cancelled = false
-    const timer = setTimeout(async () => {
-      setSearching(true)
-      try {
-        const list = await window.bridge?.invoke<WidgetCity[]>('weather:search', trimmed)
-        if (!cancelled) setResults(Array.isArray(list) ? list : [])
-      } finally {
-        if (!cancelled) setSearching(false)
-      }
-    }, 300)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-    }
-  }, [query])
-
-  return (
-    <div className="flex flex-col gap-2">
-      {city && (
-        <div className="flex items-center justify-between gap-2 rounded-[9px] bg-white/[0.08] px-2.5 py-1.5 text-[11px] text-white">
-          <span className="flex min-w-0 items-center gap-1.5">
-            <MapPin size={11} className="shrink-0 text-[#38BDF8]" />
-            <span className="truncate">
-              {city.name}
-              {city.region ? `, ${city.region}` : ''}
-              {city.country ? `, ${city.country}` : ''}
-            </span>
-          </span>
-          <button
-            type="button"
-            aria-label="Clear city"
-            onClick={(e) => {
-              halt(e)
-              onChange(null)
-            }}
-            className="grid h-4 w-4 shrink-0 place-items-center rounded-full text-white/50 hover:bg-white/[0.12] hover:text-white"
-          >
-            <X size={10} />
-          </button>
-        </div>
-      )}
-      <div className="relative flex items-center">
-        <Search size={11} className="pointer-events-none absolute left-2.5 text-white/35" />
-        <input
-          type="text"
-          value={query}
-          onClick={halt}
-          onMouseDown={halt}
-          onKeyDown={halt}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search a city (e.g. Delhi, Tokyo, London)…"
-          className="h-[28px] w-full rounded-[8px] border border-white/[0.08] bg-black/25 pl-7 pr-2.5 text-[11px] text-white outline-none placeholder:text-white/30 focus:border-white/25"
-        />
-      </div>
-      {searching && <span className="text-[10.5px] text-white/40">Searching…</span>}
-      {results.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {results.map((item, i) => (
-            <button
-              key={`${item.name}-${item.latitude}-${item.longitude}-${i}`}
-              type="button"
-              onClick={(e) => {
-                halt(e)
-                onChange(item)
-                setQuery('')
-                setResults([])
-              }}
-              className="rounded-full bg-white/[0.08] px-2.5 py-1 text-[10.5px] text-white/85 transition-colors hover:bg-white/[0.16] hover:text-white"
-            >
-              {item.name}
-              {item.country ? ` · ${item.country}` : ''}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /** Rows grouped on one card, hairlines between them, the way iOS groups settings. */
 const Group: React.FC<{ children: React.ReactNode; note?: string }> = ({ children, note }) => (
   <div className="mb-3">
@@ -454,11 +313,9 @@ const More: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 // ── Sections ────────────────────────────────────────────────────────────────
 
 /** The blocks of settings; a sidebar section shows one or more of them. */
-type PartId = 'glance' | 'companion' | 'closed' | 'widgets' | 'notifications' | 'apps' | 'tabs' | 'look' | 'general'
-export type SectionId = 'notch' | 'companion' | 'widgets' | 'notifications' | 'layout' | 'general'
+type PartId = 'workspaceCards' | 'closed' | 'notifications' | 'apps' | 'tabs' | 'look' | 'general'
+export type SectionId = 'notch' | 'notifications' | 'layout' | 'general'
 
-/** Six sections, few enough to take in at once. A block marked `more` stays
- *  folded until opened, so the page opens on what most people change. */
 const SECTIONS: {
   id: SectionId
   label: string
@@ -469,11 +326,14 @@ const SECTIONS: {
 }[] = [
   {
     id: 'notch',
-    label: 'Home',
-    subtitle: 'Cards shown in the open notch and closed pill',
+    label: 'Workspace',
+    subtitle: 'Choose workspace cards, closed-notch alerts and controls',
     color: 'linear-gradient(180deg, #1E96FF 0%, #007AFF 100%)',
     icon: LayoutGrid,
-    parts: [{ id: 'glance', title: 'Cards' }, { id: 'closed', title: 'Closed notch' }],
+    parts: [
+      { id: 'workspaceCards', title: 'Workspace cards' },
+      { id: 'closed', title: 'Closed notch' },
+    ],
   },
   {
     id: 'notifications',
@@ -482,22 +342,6 @@ const SECTIONS: {
     color: 'linear-gradient(180deg, #FF5147 0%, #FF3B30 100%)',
     icon: Bell,
     parts: [{ id: 'notifications', title: '' }],
-  },
-  {
-    id: 'widgets',
-    label: 'Widgets',
-    subtitle: 'Weather city, world clock and unit preferences',
-    color: 'linear-gradient(180deg, #7270FF 0%, #5856D6 100%)',
-    icon: Shapes,
-    parts: [{ id: 'widgets', title: '' }],
-  },
-  {
-    id: 'companion',
-    label: 'Companion',
-    subtitle: 'Your desktop buddy, avatar and focus timer',
-    color: 'linear-gradient(180deg, #3BE067 0%, #28CD41 100%)',
-    icon: Bot,
-    parts: [{ id: 'companion', title: '' }],
   },
   {
     id: 'layout',
@@ -519,11 +363,7 @@ const SECTIONS: {
 
 interface SettingsPanelProps {
   settings: Settings
-  onChange: (next: Settings) => void
-  /** The AI limits found, to offer them one by one. */
-  aiLimits: ProviderLimits[] | null
-  /** ScreenWise is installed, so the screen-time reading can be picked. */
-  desktimeInstalled: boolean
+  onChange: React.Dispatch<React.SetStateAction<Settings>>
   /** Optional section to jump to when opened from another view. */
   initialSection?: SectionId
 }
@@ -596,12 +436,12 @@ export interface DisplayInfo {
  * left, one section at a time on the right as grouped rows, and every row
  * saying in plain words what it changes.
  */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange, aiLimits, desktimeInstalled, initialSection }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange, initialSection }) => {
   const notif = useNotifications(false)
   const [excludeInput, setExcludeInput] = useState('')
   const [clearedNote, setClearedNote] = useState(false)
-  const set = <K extends keyof Settings>(key: K, value: Settings[K]) => onChange({ ...settings, [key]: value })
-  const { photo, pick } = usePhoto()
+  const set = <K extends keyof Settings>(key: K, value: Settings[K]) =>
+    onChange((prev) => ({ ...prev, [key]: value }))
   const [section, setSection] = useState<SectionId>(initialSection ?? 'notch')
   useEffect(() => {
     if (initialSection) setSection(initialSection)
@@ -633,14 +473,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
     ? settings.selectedDisplayId!
     : (displays.find((d) => d.isPrimary)?.id ?? 'all')
 
-  const hidden = settings.hiddenLimits ?? []
-  const aiCards = visibleLimits(aiLimits, hidden).length
-  const count = cardCount(settings, aiCards)
-  /** Whether switching this on still fits the glance. */
-  const fits = (key: keyof Settings) => cardCount({ ...settings, [key]: true }, aiCards) <= MAX_CARDS
-  const card = (key: 'showMusic' | 'showTasks' | 'showAvatar' | 'showAiUsage' | 'showStatus', label: string) => (
-    <Switch label={label} on={settings[key]} disabled={!settings[key] && !fits(key)} onChange={(v) => set(key, v)} />
-  )
   const hiddenViews = settings.hiddenViews ?? []
   // Against a screen edge (notch left or right) that side has no room for the dock or apps bar.
   const edge = settings.notchAlign ?? 'center'
@@ -648,140 +480,44 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
   const appsPicked = settings.appsSide ?? 'auto'
   const appsShown = appsPicked === dockNow || appsPicked === edge ? 'auto' : appsPicked
 
+  const activeWorkspaceCards: WorkspaceCardId[] =
+    settings.workspaceCards && settings.workspaceCards.length > 0
+      ? settings.workspaceCards
+      : ['tasks', 'focus', 'notepad', 'calendar']
+
   const content: Record<PartId, React.ReactNode> = {
-    glance: (
-      <>
-        <Group note={count > MAX_CARDS ? `Only ${MAX_CARDS} cards fit. Turn one off.` : undefined}>
-          <Row title="Companion">
-            {card('showAvatar', 'Companion')}
-          </Row>
-          <Row title="Now playing">
-            {card('showMusic', 'Now playing')}
-          </Row>
-          <Row title="Tasks">
-            {card('showTasks', 'Tasks')}
-          </Row>
-          <Row title="Status" detail="Mic, camera, battery and PC usage">
-            {card('showStatus', 'Status')}
-          </Row>
-          <Row
-            title="AI usage"
-            detail="Claude and Codex limits"
-            below={
-              settings.showAiUsage && limitChoices(aiLimits).length > 0 ? (
-                <Chips
-                  options={limitChoices(aiLimits).map(({ key, name }) => {
-                    const after = hidden.filter((k) => k !== key)
-                    const blocked = hidden.includes(key) && cardCount(settings, visibleLimits(aiLimits, after).length) > MAX_CARDS
-                    return { id: key, label: name, disabled: blocked, title: blocked ? `Up to ${MAX_CARDS} cards` : undefined }
-                  })}
-                  value={limitChoices(aiLimits).map((c) => c.key).filter((k) => !hidden.includes(k))}
-                  onToggle={(key) => set('hiddenLimits', hidden.includes(key) ? hidden.filter((k) => k !== key) : [...hidden, key])}
-                />
-              ) : undefined
-            }
-          >
-            {card('showAiUsage', 'AI usage')}
-          </Row>
-        </Group>
-      </>
-    ),
-    companion: (
-      <>
-        <Group>
-          <Row
-            title="Character"
-            below={
-              <div className="-ml-1 flex items-center gap-0.5">
-                {BOTS.map((bot) => (
-                  <button
-                    key={bot}
-                    type="button"
-                    aria-label={bot}
-                    aria-pressed={settings.avatar === bot}
-                    onClick={(event) => {
-                      halt(event)
-                      set('avatar', bot)
-                    }}
-                    className="relative grid h-[32px] w-[32px] place-items-center rounded-full"
-                  >
-                    {settings.avatar === bot && <motion.span layoutId="avatar-choice" transition={spring} className="absolute inset-0 rounded-full bg-white/[0.14]" />}
-                    <span className={`relative transition-opacity ${settings.avatar === bot ? '' : 'opacity-55 hover:opacity-100'}`}>
-                      <BotAvatar type={bot} size={22} theme="dark" interactive={false} paused={settings.avatar !== bot} />
-                    </span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  aria-label={photo ? 'Your photo. Click again to change it' : 'Use your own photo'}
-                  title={photo ? 'Your photo. Click again to change it' : 'Use your own photo'}
-                  onClick={async (event) => {
-                    halt(event)
-                    if (!photo || settings.avatar === 'photo') {
-                      if (!(await pick())) return
-                    }
-                    set('avatar', 'photo')
-                  }}
-                  className="relative grid h-[32px] w-[32px] place-items-center rounded-full"
-                >
-                  {settings.avatar === 'photo' && <motion.span layoutId="avatar-choice" transition={spring} className="absolute inset-0 rounded-full bg-white/[0.14]" />}
-                  {photo ? (
-                    <img src={photo} alt="" className="relative h-[22px] w-[22px] rounded-full object-cover" />
-                  ) : (
-                    <ImagePlus size={15} strokeWidth={1.8} className="relative text-white/70" />
-                  )}
-                </button>
-              </div>
-            }
-          />
-          <Row title="Mode">
-            <Segmented
-              id="mode"
-              options={COMPANION_MODES}
-              value={settings.companionMode === 'screen' && !desktimeInstalled ? 'focus' : settings.companionMode}
-              onChange={(v) => set('companionMode', v)}
-              disabled={desktimeInstalled ? [] : ['screen']}
-              disabledTitle="Needs ScreenWise installed"
-            />
-          </Row>
-          <Row title="Sleep">
-            <Segmented id="sleeps" options={COMPANION_SLEEPS} value={settings.companionSleeps ?? 'time'} onChange={(v) => set('companionSleeps', v)} />
-          </Row>
-        </Group>
-      </>
+    workspaceCards: (
+      <Group note="Hide workspace cards you do not need; keep at least one visible.">
+        {WORKSPACE_CARD_OPTIONS.map((card) => {
+          const on = activeWorkspaceCards.includes(card.id)
+          const isLast = on && activeWorkspaceCards.length === 1
+          return (
+            <Row key={card.id} title={card.label} detail={card.detail}>
+              <Switch
+                label={card.label}
+                on={on}
+                disabled={isLast}
+                onChange={(nextOn) => {
+                  onChange((prev) => {
+                    const current: WorkspaceCardId[] =
+                      prev.workspaceCards && prev.workspaceCards.length > 0
+                        ? prev.workspaceCards
+                        : ['tasks', 'focus', 'notepad', 'calendar']
+                    const next = nextOn
+                      ? WORKSPACE_CARD_OPTIONS.map((c) => c.id).filter((id) => id === card.id || current.includes(id))
+                      : current.filter((id) => id !== card.id)
+                    return next.length > 0 ? { ...prev, workspaceCards: next } : prev
+                  })
+                }}
+              />
+            </Row>
+          )
+        })}
+      </Group>
     ),
     closed: (
       <>
         <Group>
-          <Row title="Right side">
-            <Segmented
-              id="right"
-              options={[
-                { id: 'time', label: 'Time' },
-                { id: 'ai', label: 'AI usage' },
-                { id: 'screen', label: 'Screen time' },
-              ] as const}
-              // Picked earlier, then ScreenWise was uninstalled: the clock stands in.
-              value={settings.collapsedRight === 'screen' && !desktimeInstalled ? 'time' : (settings.collapsedRight ?? 'time')}
-              onChange={(v) => set('collapsedRight', v)}
-              disabled={desktimeInstalled ? [] : ['screen']}
-              disabledTitle="Needs ScreenWise installed"
-            />
-          </Row>
-          {!desktimeInstalled && (
-            <Row title="Screen time" detail="Requires ScreenWise">
-              <button
-                type="button"
-                onClick={(event) => {
-                  halt(event)
-                  void window.bridge?.invoke('desktime:download')
-                }}
-                className="h-[22px] shrink-0 rounded-full bg-white px-2.5 text-[10.5px] font-medium text-black"
-              >
-                Get ScreenWise
-              </button>
-            </Row>
-          )}
           <Row title="Open on screenshot">
             <Switch label="Catch screenshots" on={settings.catchScreenshots ?? true} onChange={(v) => set('catchScreenshots', v)} />
           </Row>
@@ -793,28 +529,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
               label="Agent thinking and tick"
               on={settings.showAgentActivity ?? true}
               onChange={(v) => set('showAgentActivity', v)}
-            />
-          </Row>
-        </Group>
-      </>
-    ),
-    widgets: (
-      <>
-        <Group>
-          <Row
-            title="City"
-            detail={settings.widgetCity ? settings.widgetCity.name : 'Used by Weather and City clock'}
-            below={<CityPicker city={settings.widgetCity} onChange={(c) => set('widgetCity', c)} />}
-          />
-          <Row title="Temperature unit">
-            <Segmented
-              id="temp-unit"
-              options={[
-                { id: 'C', label: '°C' },
-                { id: 'F', label: '°F' },
-              ] as const}
-              value={settings.tempUnit ?? 'C'}
-              onChange={(v) => set('tempUnit', v)}
             />
           </Row>
         </Group>
@@ -1129,6 +843,18 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
       <>
         <Group>
           <UpdateRow />
+          <Row title="Clipdesk" detail="Close Clipdesk from your desktop">
+            <button
+              type="button"
+              onClick={(event) => {
+                halt(event)
+                window.bridge?.send('app:quit')
+              }}
+              className="h-[24px] shrink-0 rounded-full bg-[#FF453A]/18 px-3 text-[11px] font-medium text-[#FF6961] transition-colors hover:bg-[#FF453A]/28"
+            >
+              Quit
+            </button>
+          </Row>
         </Group>
         <Group>
           {store ? (

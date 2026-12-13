@@ -10,6 +10,8 @@ files:
       - package.json
       - app
 extraResources:
+  - from: native/awake/ClipdeskAwake.exe
+    to: awake/ClipdeskAwake.exe
   - from: native/notifications/ClipdeskNotifications.exe
     to: notifications/ClipdeskNotifications.exe
 # Updates: `latest.yml` is published beside the installer and the installed

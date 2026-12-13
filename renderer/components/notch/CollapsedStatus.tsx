@@ -1,23 +1,21 @@
 import React from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { BatteryCharging, BatteryLow, Bell, Bluetooth, Camera, Check, Headphones, Hourglass, Mic, Sun, Volume1, Volume2, VolumeX, Wifi } from 'lucide-react'
+import { BatteryCharging, BatteryLow, Bluetooth, Bookmark, Camera, Check, Headphones, Mic, Sun, Volume1, Volume2, VolumeX, Wifi } from 'lucide-react'
+import { BellRinging } from '@phosphor-icons/react'
 import { time12 } from '../../lib/time'
 import type { NowPlaying } from '../../hooks/useNowPlaying'
 import type { TaskStore } from '../../hooks/useTasks'
 import type { Timer } from '../../hooks/useTimer'
-import { botAvatarPalette } from 'bot-avatars'
-import type { Avatar } from '../widgets/SettingsPanel'
-import type { ProviderLimits } from '../../hooks/useAiLimits'
 import type { PrivacyState } from '../../hooks/usePrivacy'
 import type { BatteryState } from '../../hooks/useBattery'
 import type { HudKind, HudState } from '../../hooks/useHud'
 import type { AgentActivity } from '../../hooks/useAgentActivity'
+import type { BookmarkToastPayload } from '../../hooks/useBookmarks'
 import type { NotificationSummary } from '../../hooks/useNotifications'
 import { AppBrandIcon } from '../widgets/AppBrandIcon'
+import { DotMatrixClock } from '../widgets/DotMatrixClock'
 import FluidOrb from '../ui/FluidOrb'
 import { useNow } from '../../hooks/useNow'
-import { WARNING } from '../widgets/AiOrbs'
-import { formatScreenTime } from '../../hooks/useScreenTime'
 
 /** Crisp Apple-green completion checkmark badge shown when an agent task completes. */
 const AgentCheckBadge: React.FC<{ size?: number }> = ({ size = 13 }) => (
@@ -34,15 +32,24 @@ const AgentCheckBadge: React.FC<{ size?: number }> = ({ size = 13 }) => (
 
 const spring = { type: 'spring' as const, stiffness: 380, damping: 32 }
 
-/** Three bars that only move while audio is playing. */
-const Pulse: React.FC = () => (
-  <div className="flex items-end gap-[2px] h-[9px]">
-    {[0.85, 1.15, 0.95].map((duration, index) => (
-      <motion.span
+/** Three GPU-animated equalizer bars that dance smoothly while audio plays. */
+const EQ_BARS = [
+  { duration: '0.78s', delay: '0s' },
+  { duration: '0.62s', delay: '-0.24s' },
+  { duration: '0.71s', delay: '-0.47s' },
+]
+
+const Pulse: React.FC<{ color?: string }> = ({ color = 'rgba(255,255,255,0.7)' }) => (
+  <div className="flex h-[13px] items-center gap-[2.5px]" aria-hidden>
+    {EQ_BARS.map(({ duration, delay }, index) => (
+      <span
         key={index}
-        className="w-[2px] rounded-full bg-white/70"
-        animate={{ height: ['30%', '100%', '45%', '30%'] }}
-        transition={{ duration, repeat: Infinity, ease: 'easeInOut', delay: index * 0.1 }}
+        className="notch-eq-bar block h-[12px] w-[2.4px] rounded-full"
+        style={{
+          backgroundColor: color,
+          animationDuration: duration,
+          animationDelay: delay,
+        }}
       />
     ))}
   </div>
@@ -70,63 +77,22 @@ const MOMENT_ICON = {
 }
 
 interface CollapsedStatusProps {
+  awake?: React.ReactNode
   nowPlaying: NowPlaying | null
   tasks: TaskStore
   timer: Timer
-  /** The companion, for its colour (the focus ring); not drawn in the bar. */
-  avatar?: Avatar | null
-  photo?: string | null
-  /** The right side: the time, the AI limits as rings, or ScreenWise's screen time. */
-  right: 'time' | 'ai' | 'screen'
-  /** Today's screen time from ScreenWise, for right = 'screen'. */
-  screenMs?: number | null
-  limits: ProviderLimits[]
   privacy: PrivacyState
-  /** The laptop's charge: shown only while it is low and not charging. */
   battery?: BatteryState
-  /** Something that just happened: the bar gives itself to it for a moment. */
   moment?: Moment | null
-  /** Live volume/brightness HUD pill when adjusting system levels. */
   hud?: { kind: HudKind; state: HudState } | null
-  /** Live coding-agent activity (Codex / Claude / Antigravity). */
   agent?: AgentActivity | null
-  /** Live notification unread summary + open action. */
   notifications?: NotificationSummary
   onOpenNotifications?: () => void
+  bookmarkToast?: BookmarkToastPayload | null
+  linkDrop?: boolean
+  onOpenBookmarks?: () => void
 }
 
-/** The tool with a session window (Claude), else the first with any reading:
- *  its session and its longer window, for the two rings. */
-const windows = (providers: ProviderLimits[]) => {
-  const read = providers.flatMap((p) => ('limits' in p ? [p.limits] : []))
-  const limits = read.find((l) => l.some((x) => x.label === 'SESSION')) ?? read[0]
-  if (!limits) return null
-  const session = limits.find((l) => l.label === 'SESSION')
-  const long = limits.find((l) => l.label !== 'SESSION')
-  return { session: session?.used ?? null, long: long?.used ?? null }
-}
-
-const colour = (used: number) => (used >= 80 ? WARNING : 'rgba(255,255,255,0.85)')
-
-/** One ring of the pair: a faint track and the used part over it. */
-const Ring: React.FC<{ r: number; used: number }> = ({ r, used }) => (
-  <>
-    <circle cx="8" cy="8" r={r} fill="none" stroke="rgba(255,255,255,0.16)" strokeWidth="2" />
-    <circle
-      cx="8"
-      cy="8"
-      r={r}
-      fill="none"
-      stroke={colour(used)}
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeDasharray={2 * Math.PI * r}
-      strokeDashoffset={2 * Math.PI * r * (1 - Math.min(100, used) / 100)}
-    />
-  </>
-)
-
-/** The Island's privacy colours: orange for the microphone, green for the camera. */
 export const MIC = '#FF9F0A'
 export const CAMERA = '#30D158'
 /** The phone's low-battery red. */
@@ -225,46 +191,22 @@ const Clock: React.FC = () => {
  * privacy dots at the very edge.
  */
 const Right: React.FC<{
-  right: 'time' | 'ai' | 'screen'
-  screenMs?: number | null
   timeOnLeft: boolean
-  limits: ProviderLimits[]
+  isPlaying?: boolean
   battery?: BatteryState
   notifications?: NotificationSummary
   onOpenNotifications?: () => void
-}> = ({ right, screenMs, timeOnLeft, limits, battery, notifications, onOpenNotifications }) => {
-  const ai = right === 'ai' ? windows(limits) : null
+}> = ({ timeOnLeft, isPlaying, battery, notifications, onOpenNotifications }) => {
   const unread = notifications?.unreadCount ?? 0
-  const showBell = Boolean(notifications?.enabled || unread > 0 || notifications?.permission === 'denied')
+  const showBell = Boolean(
+    isPlaying
+      ? unread > 0 || notifications?.permission === 'denied'
+      : notifications?.enabled || unread > 0 || notifications?.permission === 'denied',
+  )
 
   return (
     <div className="ml-auto flex shrink-0 items-center gap-2">
-      {right === 'time' ? (
-        !timeOnLeft && <Clock />
-      ) : right === 'screen' ? (
-        screenMs != null && (
-          <span aria-label="Screen time today" className="flex items-center gap-1 whitespace-nowrap text-[10.5px] font-semibold leading-none tabular-nums text-white/75">
-            <Hourglass size={10} strokeWidth={2.2} className="block shrink-0 text-white/45" />
-            <span className="block">{formatScreenTime(screenMs)}</span>
-          </span>
-        )
-      ) : (
-        ai && (
-          // The Watch's rings: the weekly window outside, the session inside,
-          // then both numbers in the same order as their labels, 5h / 7d.
-          <span className="flex items-center gap-1.5">
-            <svg viewBox="0 0 16 16" className="h-[13px] w-[13px] -rotate-90">
-              {ai.long !== null && <Ring r={7} used={ai.long} />}
-              {ai.session !== null && <Ring r={3.6} used={ai.session} />}
-            </svg>
-            <span className="text-[10.5px] font-semibold tabular-nums">
-              {ai.session !== null && <span style={{ color: colour(ai.session) }}>{Math.round(ai.session)}%</span>}
-              {ai.session !== null && ai.long !== null && <span className="text-white/30"> / </span>}
-              {ai.long !== null && <span style={{ color: colour(ai.long) }}>{Math.round(ai.long)}%</span>}
-            </span>
-          </span>
-        )
-      )}
+      {!timeOnLeft && !isPlaying && <Clock />}
       {showBell && (
         <button
           type="button"
@@ -290,8 +232,8 @@ const Right: React.FC<{
               size={13}
             />
           )}
-          <span className="relative grid h-[14px] w-[14px] place-items-center">
-            <Bell size={11} strokeWidth={2.2} />
+          <span className="relative grid h-[15px] w-[15px] place-items-center text-white/85">
+            <BellRinging size={12.5} weight={unread > 0 ? 'fill' : 'duotone'} />
             {unread > 0 && (
               <span className="absolute -right-[5px] -top-[4px] min-w-[12px] rounded-full bg-[#FF453A] px-[3px] text-center text-[8px] font-bold leading-[12px] text-white tabular-nums">
                 {unread > 99 ? '99+' : unread}
@@ -303,13 +245,14 @@ const Right: React.FC<{
       <AnimatePresence>
         {battery?.supported && <BatteryPill battery={battery} />}
       </AnimatePresence>
+      {isPlaying && <Pulse color="#FFFFFF" />}
     </div>
   )
 }
 
 const clock = (ms: number) => {
-  const total = Math.ceil(ms / 1000)
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
+  const total = Math.max(0, Math.ceil(ms / 1000))
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
 }
 
 /**
@@ -319,15 +262,14 @@ const clock = (ms: number) => {
  * music (just the art and a pulse — the title was a status line nobody read),
  * then what is left to do.
  */
-const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, tasks, timer, avatar, right, screenMs, limits, battery, agent, notifications, onOpenNotifications }) => {
-  const focusing = timer.isRunning
-  const showAgent = !focusing && Boolean(agent)
-  const isPlaying = !focusing && !showAgent && Boolean(nowPlaying?.isPlaying)
-  const idle = !focusing && !showAgent && !isPlaying
+const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, battery, agent, notifications, onOpenNotifications }) => {
+  const showAgent = Boolean(agent)
+  const isPlaying = !showAgent && Boolean(nowPlaying?.isPlaying)
+  const idle = !showAgent && !isPlaying
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
-      {/* Nothing running, no agent active and nothing playing: the time takes the left. */}
+      {/* Nothing agent-active and nothing playing: the time takes the left. */}
       <AnimatePresence mode="popLayout">
         {idle && (
           <motion.div
@@ -372,39 +314,6 @@ const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, tasks, timer, avat
       </AnimatePresence>
 
       <AnimatePresence mode="popLayout">
-        {focusing && (
-          <motion.div
-            key="focus"
-            initial={{ opacity: 0, width: 0 }}
-            animate={{ opacity: 1, width: 'auto' }}
-            exit={{ opacity: 0, width: 0 }}
-            transition={spring}
-            className="flex items-center gap-1.5 overflow-hidden"
-          >
-            {/* The session as a ring, the same shape as the card it came from. */}
-            <svg viewBox="0 0 12 12" className="h-[11px] w-[11px] shrink-0 -rotate-90">
-              <circle cx="6" cy="6" r="4.5" fill="none" stroke="rgba(255,255,255,0.18)" strokeWidth="2" />
-              <motion.circle
-                cx="6"
-                cy="6"
-                r="4.5"
-                fill="none"
-                stroke={avatar && avatar !== 'photo' ? botAvatarPalette[avatar] : 'white'}
-                strokeWidth="2"
-                strokeLinecap="round"
-                strokeDasharray={2 * Math.PI * 4.5}
-                animate={{ strokeDashoffset: 2 * Math.PI * 4.5 * (timer.durationMs ? timer.remainingMs / timer.durationMs : 1) }}
-                transition={{ ease: 'linear', duration: 0.3 }}
-              />
-            </svg>
-            <span className="text-[10px] font-semibold tabular-nums text-white/80 whitespace-nowrap">
-              {clock(timer.remainingMs)}
-            </span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence mode="popLayout">
         {isPlaying && (
           <motion.div
             key="playing"
@@ -414,25 +323,20 @@ const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, tasks, timer, avat
             transition={spring}
             className="flex items-center gap-2 min-w-0 overflow-hidden"
           >
-            {/* The art, then the title, then the pulse: what, which, and that it
-                is still going — the Island's own order. */}
             {nowPlaying?.thumbnailUrl && (
               <img
                 src={nowPlaying.thumbnailUrl}
                 alt=""
-                className="h-[16px] w-[16px] shrink-0 rounded-[4px] object-cover"
+                className="h-[17px] w-[17px] shrink-0 rounded-[4px] object-cover"
               />
             )}
-            <Pulse />
           </motion.div>
         )}
       </AnimatePresence>
 
       <Right
-        right={right}
-        screenMs={screenMs}
         timeOnLeft={idle}
-        limits={limits}
+        isPlaying={isPlaying}
         battery={battery}
         notifications={notifications}
         onOpenNotifications={onOpenNotifications}
@@ -528,15 +432,89 @@ const HudPill: React.FC<{ hud: { kind: HudKind; state: HudState } }> = ({ hud })
   )
 }
 
+const BookmarkSavedPill: React.FC<{ toast: BookmarkToastPayload; onOpen?: () => void }> = ({ toast, onOpen }) => (
+  <motion.button
+    type="button"
+    onMouseDown={(e) => e.stopPropagation()}
+    onClick={(e) => {
+      e.stopPropagation()
+      onOpen?.()
+    }}
+    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+    initial={{ opacity: 0, scale: 0.96, y: -2 }}
+    animate={{ opacity: 1, scale: 1, y: 0 }}
+    exit={{ opacity: 0, scale: 0.96, y: -2, transition: { duration: 0.14 } }}
+    transition={spring}
+  >
+    <span className="grid h-[24px] w-[24px] shrink-0 place-items-center rounded-[7px] bg-white/[0.08] text-white">
+      <Bookmark size={13} strokeWidth={2.2} className="fill-white" />
+    </span>
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-[10px] font-medium leading-tight text-white/50">
+        {toast.hint ?? 'Saved to Bookmarks'}
+      </span>
+      <span className="block truncate text-[11.5px] font-semibold leading-tight text-white">
+        {toast.title}
+      </span>
+    </span>
+    <svg viewBox="0 0 16 16" className="h-[14px] w-[14px] shrink-0 -rotate-90" aria-hidden>
+      <circle cx="8" cy="8" r="5.5" fill="none" stroke="rgba(255,255,255,0.14)" strokeWidth="1.8" />
+      <motion.circle
+        cx="8"
+        cy="8"
+        r="5.5"
+        fill="none"
+        stroke="#30D158"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeDasharray={2 * Math.PI * 5.5}
+        initial={{ strokeDashoffset: 0 }}
+        animate={{ strokeDashoffset: 2 * Math.PI * 5.5 }}
+        transition={{ duration: 2.5, ease: 'linear' }}
+      />
+    </svg>
+  </motion.button>
+)
+
+const LinkDropPill: React.FC = () => (
+  <motion.div
+    className="flex min-w-0 flex-1 items-center gap-2.5"
+    initial={{ opacity: 0, scale: 0.96 }}
+    animate={{ opacity: 1, scale: 1 }}
+    exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.12 } }}
+    transition={spring}
+  >
+    <span className="grid h-[22px] w-[22px] shrink-0 place-items-center rounded-[6px] bg-white text-black">
+      <Bookmark size={12} strokeWidth={2.4} className="fill-black" />
+    </span>
+    <div className="min-w-0 flex-1">
+      <div className="truncate text-[11px] font-semibold leading-tight text-white">Drop link to Bookmarks</div>
+      <div className="truncate text-[9.5px] font-medium text-white/50">Release to save</div>
+    </div>
+  </motion.div>
+)
+
 /**
- * What the notch says when it is closed: the HUD pill, a connected moment, or the usual status.
+ * What the notch says when it is closed: the HUD pill, bookmark toast, connected moment, or usual status.
  */
 export const CollapsedStatus: React.FC<CollapsedStatusProps> = (props) => (
   <AnimatePresence mode="wait" initial={false}>
-    {props.hud ? (
+    {props.linkDrop ? (
+      <LinkDropPill key="link-drop" />
+    ) : props.bookmarkToast ? (
+      <BookmarkSavedPill
+        key={`bookmark-toast-${props.bookmarkToast.id}`}
+        toast={props.bookmarkToast}
+        onOpen={props.onOpenBookmarks}
+      />
+    ) : props.hud ? (
       <HudPill key={`hud-${props.hud.kind}`} hud={props.hud} />
     ) : props.moment ? (
       <ConnectedMoment key={`${props.moment.kind}:${props.moment.name}`} moment={props.moment} />
+    ) : props.awake ? (
+      <motion.div key="awake" className="flex min-w-0 flex-1" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+        {props.awake}
+      </motion.div>
     ) : (
       <motion.div
         key="status"
@@ -549,4 +527,38 @@ export const CollapsedStatus: React.FC<CollapsedStatusProps> = (props) => (
       </motion.div>
     )}
   </AnimatePresence>
+)
+
+/**
+ * Floating dark capsule pill sitting beside the closed notch while a Focus
+ * session is running or paused (matching focus.mp4 without crowding inside the notch).
+ */
+export const FocusTimerSidePill: React.FC<{
+  timer: Timer
+  notchStyle?: 'black' | 'glass'
+}> = ({ timer, notchStyle = 'black' }) => (
+  <div
+    className={`flex h-[26px] items-center gap-2 rounded-full border px-3 shadow-[0_6px_18px_-6px_rgba(0,0,0,0.7)] ${
+      notchStyle === 'glass'
+        ? 'border-white/[0.1] bg-[rgba(20,20,24,0.88)] backdrop-blur-md'
+        : 'border-white/[0.08] bg-[#0b0b0d]'
+    }`}
+    aria-label={timer.isRunning ? `Focus timer running, ${clock(timer.remainingMs)} remaining` : `Focus timer paused, ${clock(timer.remainingMs)} remaining`}
+  >
+    <DotMatrixClock
+      value={clock(timer.remainingMs)}
+      className="h-[11.5px]"
+      color="#FFFFFF"
+      offColor="rgba(255,255,255,0.16)"
+    />
+    {timer.isRunning ? (
+      <Pulse color="#4ADE80" />
+    ) : (
+      <div className="flex h-[13px] items-center gap-[2.5px]" aria-hidden>
+        {[0, 1, 2].map((i) => (
+          <span key={i} className="block h-[4px] w-[2.4px] rounded-full bg-white/40" />
+        ))}
+      </div>
+    )}
+  </div>
 )

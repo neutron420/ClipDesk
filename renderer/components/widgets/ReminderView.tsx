@@ -1,100 +1,124 @@
 import React from 'react'
 import { motion } from 'motion/react'
-import { BotAvatar } from 'bot-avatars'
-import { BellRing } from 'lucide-react'
-import { CALM } from './CompanionTile'
-import { whenLabel, type Reminder } from '../../hooks/useReminders'
-import type { Avatar } from './SettingsPanel'
+import { BellRinging, CalendarBlank, Check, Clock, VideoCamera, X } from '@phosphor-icons/react'
+import { time12 } from '../../lib/time'
+import { untilLabel, whenLabel, type Reminder } from '../../hooks/useReminders'
 
-export const REMINDER_WIDTH = 392
-export const REMINDER_HEIGHT = 112
+export const REMINDER_WIDTH = 244
+export const REMINDER_HEIGHT = 82
 
-const spring = { type: 'spring' as const, stiffness: 420, damping: 22 }
+const joinLabel = (url: string) => {
+  const lower = url.toLowerCase()
+  if (lower.includes('zoom.us')) return 'Join Zoom'
+  if (lower.includes('meet.google')) return 'Join Meet'
+  if (lower.includes('teams.')) return 'Join Teams'
+  return 'Join Meeting'
+}
 
-/**
- * A reminder's time has come: the notch opens on this alone. The companion
- * rings like an alarm clock (ripples going out from it, a bell swinging on
- * its shoulder) while the message is said plainly beside it. Snooze brings
- * it back in five minutes; Got it lets it go.
- */
+/** Due reminder or 5-min pre-meeting notification pill matching meetings_(2).mp4 with Clipdesk branding. */
 export const ReminderView: React.FC<{
   reminder: Reminder
-  avatar: Avatar
-  photo: string | null
-  accent: string
+  accent?: string
   onSnooze: () => void
   onDismiss: () => void
-}> = ({ reminder, avatar, photo, accent, onSnooze, onDismiss }) => (
-  <div className="flex h-full items-center justify-center gap-4" onClick={(event) => event.stopPropagation()}>
-    {/* The companion, ringing. */}
-    <div className="relative grid h-[84px] w-[84px] shrink-0 place-items-center">
-      {[0, 1, 2].map((i) => (
-        <motion.span
-          key={i}
-          aria-hidden
-          className="absolute inset-[14px] rounded-full border-2"
-          style={{ borderColor: accent }}
-          initial={{ scale: 0.7, opacity: 0 }}
-          animate={{ scale: [0.7, 1.45], opacity: [0.55, 0] }}
-          transition={{ duration: 1.8, repeat: Infinity, delay: i * 0.6, ease: 'easeOut' }}
-        />
-      ))}
-      <motion.div
-        className="relative"
-        initial={{ y: 14, scale: 0.6, opacity: 0 }}
-        animate={{ y: 0, scale: 1, opacity: 1, rotate: [0, -7, 7, -5, 5, 0] }}
-        transition={{ ...spring, rotate: { duration: 0.7, repeat: Infinity, repeatDelay: 1.1 } }}
-      >
-        {avatar === 'photo' ? (
-          photo && <img src={photo} alt="" className="h-[52px] w-[52px] rounded-full object-cover" />
-        ) : (
-          <BotAvatar type={avatar} size={56} theme="dark" state="working" {...CALM} />
-        )}
-      </motion.div>
-      {/* The bell, swinging from its top like a real one. */}
-      <motion.span
-        aria-hidden
-        className="absolute right-1 top-1 grid h-[24px] w-[24px] place-items-center rounded-full text-black shadow-[0_4px_10px_-4px_rgba(0,0,0,0.8)]"
-        style={{ background: accent, originY: 0 }}
-        animate={{ rotate: [0, 18, -16, 12, -8, 0] }}
-        transition={{ duration: 0.8, repeat: Infinity, repeatDelay: 1 }}
-      >
-        <BellRing size={13} strokeWidth={2.4} />
-      </motion.span>
-    </div>
+}> = ({ reminder, onSnooze, onDismiss }) => {
+  const isMeeting = Boolean(reminder.meetingUrl)
+  const { clock, meridiem } = time12(new Date(reminder.at))
+  const subtitle = isMeeting
+    ? reminder.at > Date.now()
+      ? `Starts ${untilLabel(reminder.at)} · ${clock} ${meridiem}`
+      : `Started · ${clock} ${meridiem}`
+    : `Reminder · ${whenLabel(reminder.at)}`
 
-    {/* What it is about, then the two ways out. */}
-    <motion.div
-      className="flex min-w-0 max-w-[250px] flex-col"
-      initial={{ opacity: 0, x: -6 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: 0.15, duration: 0.22 }}
-    >
-      <span className="text-[10px] font-bold uppercase tracking-[0.12em]" style={{ color: accent }}>
-        Reminder · {whenLabel(reminder.at)}
-      </span>
-      <p className="mt-1 line-clamp-2 break-words text-[15px] font-semibold leading-snug text-white" title={reminder.message || undefined}>
-        {reminder.message || "It's time"}
-      </p>
-      <div className="mt-2.5 flex gap-1.5">
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.94 }}
-          onClick={onDismiss}
-          className="h-[26px] shrink-0 whitespace-nowrap rounded-full px-4 text-[11px] font-semibold text-black"
-          style={{ background: accent }}
+  return (
+    <div className="group relative flex h-full items-center gap-3 px-1 pt-0.5" onClick={(event) => event.stopPropagation()}>
+      <div className="relative h-[52px] w-[52px] shrink-0">
+        <img
+          src="/logo.png"
+          alt="Clipdesk"
+          className="h-full w-full object-contain"
+        />
+        <span
+          aria-hidden
+          className="absolute -bottom-0.5 -right-0.5 grid h-[18px] w-[18px] place-items-center rounded-full border border-white/20 bg-[#18181B] text-white/90 shadow-md"
         >
-          Got it
-        </motion.button>
-        <motion.button
-          type="button"
-          whileTap={{ scale: 0.94 }}
-          onClick={onSnooze}
-          className="h-[26px] shrink-0 whitespace-nowrap rounded-full bg-white/[0.08] px-4 text-[11px] font-medium text-white/70 transition-colors hover:bg-white/[0.14] hover:text-white"
-        >
-          Snooze 5 min
-        </motion.button>
+          {isMeeting ? <CalendarBlank size={9.5} weight="bold" /> : <BellRinging size={9.5} weight="bold" />}
+        </span>
       </div>
-    </motion.div>
-  </div>
-)
+
+      <motion.div
+        className="flex min-w-0 flex-1 flex-col justify-center"
+        initial={{ opacity: 0, x: -6 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: 0.08, duration: 0.16 }}
+      >
+        <p
+          className="truncate pr-1 text-[14px] font-bold leading-tight text-white"
+          title={reminder.message || undefined}
+        >
+          {reminder.message || (isMeeting ? 'Upcoming meeting' : "It's time")}
+        </p>
+
+        <span className="mt-0.5 truncate text-[10.5px] font-medium text-white/60">{subtitle}</span>
+
+        <div className="mt-1.5 flex items-center gap-1.5">
+          {isMeeting ? (
+            <motion.button
+              type="button"
+              whileTap={{ scale: 0.94 }}
+              onClick={() => {
+                if (reminder.meetingUrl) void window.bridge?.invoke('files:open-url', reminder.meetingUrl)
+                onDismiss()
+              }}
+              className="inline-flex h-[24px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-[#EE9A56] px-3 text-[10.5px] font-semibold text-[#14110E] shadow-xs transition-colors hover:bg-[#F5A868]"
+            >
+              <VideoCamera size={11} weight="fill" />
+              <span>{joinLabel(reminder.meetingUrl!)}</span>
+            </motion.button>
+          ) : (
+            <>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                onClick={onDismiss}
+                className="inline-flex h-[24px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-[#EE9A56] px-2.5 text-[10.5px] font-semibold text-[#14110E] shadow-xs transition-colors hover:bg-[#F5A868]"
+              >
+                <Check size={10.5} weight="bold" />
+                <span>Got it</span>
+              </motion.button>
+              <motion.button
+                type="button"
+                whileTap={{ scale: 0.94 }}
+                onClick={onSnooze}
+                className="h-[24px] shrink-0 whitespace-nowrap rounded-full bg-white/[0.1] px-2.5 text-[10.5px] font-medium text-white/75 transition-colors hover:bg-white/[0.16] hover:text-white"
+              >
+                Snooze 5m
+              </motion.button>
+            </>
+          )}
+        </div>
+      </motion.div>
+
+      <div className="absolute right-0.5 top-0.5 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <button
+          type="button"
+          title="Snooze 5 min"
+          aria-label="Snooze 5 min"
+          onClick={onSnooze}
+          className="grid h-[18px] w-[18px] place-items-center rounded-full bg-[#18181B]/90 text-white/55 hover:bg-white/15 hover:text-white"
+        >
+          <Clock size={10} weight="bold" />
+        </button>
+        <button
+          type="button"
+          title="Dismiss"
+          aria-label="Dismiss reminder"
+          onClick={onDismiss}
+          className="grid h-[18px] w-[18px] place-items-center rounded-full bg-[#18181B]/90 text-white/55 hover:bg-white/15 hover:text-white"
+        >
+          <X size={9.5} weight="bold" />
+        </button>
+      </div>
+    </div>
+  )
+}

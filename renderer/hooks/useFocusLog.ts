@@ -63,6 +63,7 @@ export function useFocusLog(timer: Timer) {
   })
 
   return {
+    sessions: log,
     today: { sessions: today.length, minutes: today.reduce((sum, s) => sum + s.minutes, 0) },
     week,
     weekday: (now.getDay() + 6) % 7,

@@ -78,6 +78,75 @@ export function useFileList(key: 'shelf' | 'pins') {
   return { items, add, remove, clear }
 }
 
+export type ClipEntry =
+  | { id: string; kind: 'text'; text: string; createdAt: number }
+  | { id: string; kind: 'link'; url: string; host: string; createdAt: number }
+
+export type ClipboardPasteResult =
+  | { kind: 'files'; items: FileItem[] }
+  | { kind: 'file'; item: FileItem }
+  | { kind: 'link'; url: string; host: string }
+  | { kind: 'text'; text: string }
+
+/** Persisted text notes & URL links kept alongside the Files shelf. */
+export function useClips() {
+  const [clips, setClips] = useState<ClipEntry[]>([])
+  const loaded = useRef(false)
+
+  useEffect(() => {
+    window.bridge
+      ?.invoke<ClipEntry[]>('store:get', 'clips')
+      .then((list) => setClips(Array.isArray(list) ? list : []))
+      .catch(() => setClips([]))
+      .finally(() => {
+        loaded.current = true
+      })
+  }, [])
+
+  useEffect(() => onStoreChange<ClipEntry[]>('clips', (list) => setClips(Array.isArray(list) ? list : [])), [])
+
+  useEffect(() => {
+    if (!loaded.current) return
+    void window.bridge?.invoke('store:set', 'clips', clips)
+  }, [clips])
+
+  const addText = useCallback((raw: string) => {
+    const trimmed = raw.trim()
+    if (!trimmed) return
+    setClips((prev) => [
+      { id: crypto.randomUUID(), kind: 'text', text: trimmed, createdAt: Date.now() },
+      ...prev.filter((c) => !(c.kind === 'text' && c.text === trimmed)),
+    ])
+  }, [])
+
+  const addLink = useCallback((url: string, host?: string) => {
+    const trimmed = url.trim()
+    if (!trimmed) return
+    let resolvedHost = host ?? trimmed
+    if (!host) {
+      try {
+        resolvedHost = new URL(trimmed).hostname.replace(/^www\./i, '') || trimmed
+      } catch {}
+    }
+    setClips((prev) => [
+      { id: crypto.randomUUID(), kind: 'link', url: trimmed, host: resolvedHost, createdAt: Date.now() },
+      ...prev.filter((c) => !(c.kind === 'link' && c.url === trimmed)),
+    ])
+  }, [])
+
+  const remove = useCallback((id: string) => setClips((prev) => prev.filter((c) => c.id !== id)), [])
+  const clear = useCallback(() => setClips([]), [])
+
+  return { clips, addText, addLink, remove, clear }
+}
+
+export const copyClipToClipboard = (payload: { kind: 'image' | 'file' | 'text' | 'link'; path?: string; text?: string }) =>
+  window.bridge?.invoke<boolean>('files:copy', payload)
+
+export const openExternalUrl = (url: string) => window.bridge?.invoke<boolean>('files:open-url', url)
+
+export const pasteClipboardClip = () => window.bridge?.invoke<ClipboardPasteResult | null>('files:paste-clipboard')
+
 /** Windows' recent files, read while `enabled`. */
 export function useRecentFiles(enabled: boolean) {
   const [items, setItems] = useState<FileItem[] | null>(null)

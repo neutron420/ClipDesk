@@ -1,15 +1,13 @@
 import React, { useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, Maximize2, MessageSquareQuote, Plus } from 'lucide-react'
+import { Check, Maximize2, Plus } from 'lucide-react'
 import { MediaControls } from '../notch/MediaControls'
 import { ScrollingText } from '../notch/ScrollingText'
 import { Tile, TileLabel } from '../ui/tile'
 import { QuickAdd } from './QuickAdd'
-import { SyncedLyricList } from './SyncedLyricList'
-import { useLyrics, type LyricsResult } from '../../hooks/useLyrics'
 import { useNow } from '../../hooks/useNow'
 import type { NowPlaying } from '../../hooks/useNowPlaying'
-import type { TaskStore } from '../../hooks/useTasks'
+import { toDateKey, type TaskStore } from '../../hooks/useTasks'
 
 const spring = { type: 'spring' as const, stiffness: 380, damping: 32 }
 
@@ -33,60 +31,29 @@ export const playerName = (id: string) => {
 }
 
 /** Three bars that dance while music plays and lie flat when paused. */
+const BARS = [
+  { duration: '0.82s', delay: '0s' },
+  { duration: '0.64s', delay: '-0.28s' },
+  { duration: '0.74s', delay: '-0.46s' },
+]
+
 export const Bars: React.FC<{ playing: boolean; color: string }> = ({ playing, color }) => (
-  <span className="flex h-[9px] items-end gap-[2px]">
-    {[0.9, 1.3, 1.05].map((d, i) => (
-      <motion.span
+  <span className="flex h-[10px] items-end gap-[2px]" aria-hidden>
+    {BARS.map(({ duration, delay }, i) => (
+      <span
         key={i}
-        className="w-[2px] rounded-full"
-        style={{ background: color }}
-        animate={playing ? { height: ['35%', '100%', '50%', '35%'] } : { height: '30%' }}
-        transition={playing ? { duration: d, repeat: Infinity, ease: 'easeInOut', delay: i * 0.12 } : { duration: 0.3 }}
+        className={playing ? 'notch-eq-bar block h-[10px] w-[2px] rounded-full' : 'block h-[10px] w-[2px] scale-y-[0.3] rounded-full transition-transform duration-300'}
+        style={{
+          background: color,
+          transformOrigin: 'bottom',
+          ...(playing ? { animationDuration: duration, animationDelay: delay } : null),
+        }}
       />
     ))}
   </span>
 )
 
-/** Compact Apple-Music-style lyrics stage inside `MediaTile`. */
-const LyricsStage: React.FC<{ lyrics: LyricsResult | null; loading: boolean; activeIndex: number }> = ({ lyrics, loading, activeIndex }) => {
-  if (loading && !lyrics) {
-    return <p className="text-[11.5px] text-white/40">Fetching lyrics...</p>
-  }
-  if (lyrics?.synced?.length) {
-    return <SyncedLyricList lines={lyrics.synced} activeIndex={activeIndex} compact />
-  }
-  if (lyrics?.plain?.length) {
-    return (
-      <div
-        onWheel={(e) => e.stopPropagation()}
-        className="max-h-[60px] space-y-1 overflow-y-auto pr-1 text-[11px] leading-[1.38] text-white/75 [scrollbar-color:rgba(255,255,255,0.2)_transparent] [scrollbar-width:thin]"
-      >
-        {lyrics.plain.map((line, i) => (
-          <p key={i} className={line ? 'break-words' : 'h-1.5'}>
-            {line}
-          </p>
-        ))}
-      </div>
-    )
-  }
-  return <p className="text-[11.5px] text-white/40">{lyrics?.instrumental ? 'Instrumental track' : 'No lyrics found for this song'}</p>
-}
-
 export const MediaTile: React.FC<{ media: NowPlaying; tint: string }> = ({ media, tint }) => {
-  const { lyrics, loading, activeIndex } = useLyrics(media)
-  const [preference, setPreference] = useState<'auto' | 'on' | 'off'>('auto')
-  const hasSynced = Boolean(lyrics?.synced?.length)
-  const hasAnyLyrics = hasSynced || Boolean(lyrics?.plain?.length)
-  const showLyrics = preference === 'on' || (preference === 'auto' && media.isPlaying && hasSynced)
-
-  const toggleLyrics = (event: React.MouseEvent) => {
-    event.stopPropagation()
-    setPreference((prev) => {
-      const currentlyShowing = prev === 'on' || (prev === 'auto' && media.isPlaying && hasSynced)
-      return currentlyShowing ? 'off' : 'on'
-    })
-  }
-
   return (
     <Tile
       width={MEDIA_WIDTH}
@@ -118,54 +85,27 @@ export const MediaTile: React.FC<{ media: NowPlaying; tint: string }> = ({ media
         </motion.button>
 
         <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
-          {showLyrics ? (
-            <div className="min-w-0">
-              <div className="mb-1 flex items-center gap-1.5">
-                <Bars playing={media.isPlaying} color={`rgb(${tint})`} />
-                <span className="truncate text-[10px] font-medium leading-none text-white/55">{media.title}</span>
-              </div>
-              <LyricsStage lyrics={lyrics} loading={loading} activeIndex={activeIndex} />
+          <div className="min-w-0">
+            {/* Where it is playing, and that it is: the source, with the bars. */}
+            <div className="mb-1.5 flex items-center gap-1.5">
+              <Bars playing={media.isPlaying} color={`rgb(${tint})`} />
+              <span className="truncate text-[9.5px] font-bold uppercase leading-none tracking-[0.12em] text-white/40">
+                {media.isPlaying ? playerName(media.sourceAppId) : `Paused · ${playerName(media.sourceAppId)}`}
+              </span>
             </div>
-          ) : (
-            <div className="min-w-0">
-              {/* Where it is playing, and that it is: the source, with the bars. */}
-              <div className="mb-1.5 flex items-center gap-1.5">
-                <Bars playing={media.isPlaying} color={`rgb(${tint})`} />
-                <span className="truncate text-[9.5px] font-bold uppercase leading-none tracking-[0.12em] text-white/40">
-                  {media.isPlaying ? playerName(media.sourceAppId) : `Paused · ${playerName(media.sourceAppId)}`}
-                </span>
-              </div>
-              <ScrollingText className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-white">
-                {media.title}
-              </ScrollingText>
-              <span className="mt-0.5 block truncate text-[13px] leading-tight text-white/50">{media.artist}</span>
-            </div>
-          )}
+            <ScrollingText className="text-[17px] font-semibold leading-tight tracking-[-0.01em] text-white">
+              {media.title}
+            </ScrollingText>
+            <span className="mt-0.5 block truncate text-[13px] leading-tight text-white/50">{media.artist}</span>
+          </div>
 
-          {/* Left, in line with the words; Lyrics toggle tucked on the right. */}
-          <div className="-ml-2 flex items-center justify-between gap-2">
+          <div className="-ml-2 flex items-center">
             <MediaControls
               isPlaying={media.isPlaying}
               onPrevious={() => void window.bridge?.invoke('media:key', 'previous')}
               onPlayPause={() => void window.bridge?.invoke('media:key', 'play-pause')}
               onNext={() => void window.bridge?.invoke('media:key', 'next')}
             />
-            <button
-              type="button"
-              aria-label={showLyrics ? 'Hide lyrics' : 'Show lyrics'}
-              aria-pressed={showLyrics}
-              title={showLyrics ? 'Track info' : hasAnyLyrics ? 'Live lyrics' : 'Search lyrics'}
-              onClick={toggleLyrics}
-              className={`relative grid h-7 w-7 shrink-0 place-items-center rounded-full transition-colors ${
-                showLyrics
-                  ? 'bg-white/[0.16] text-white'
-                  : hasAnyLyrics
-                    ? 'text-white/55 hover:bg-white/[0.08] hover:text-white'
-                    : 'text-white/30 hover:bg-white/[0.06] hover:text-white/70'
-              }`}
-            >
-              <MessageSquareQuote size={13} strokeWidth={2} />
-            </button>
           </div>
         </div>
       </div>
@@ -208,7 +148,13 @@ const SHOWN = 3
  * list settles rather than jumps.
  */
 export const TaskTile: React.FC<{ tasks: TaskStore; accent: string }> = ({ tasks, accent }) => {
-  const open = tasks.tasks.filter((task) => !task.done)
+  const todayKey = toDateKey(new Date())
+  const open = [...tasks.tasks.filter((task) => !task.done)].sort((a, b) => {
+    const rank = (d?: string | null) => (!d ? 1 : d <= todayKey ? 0 : 2)
+    const diff = rank(a.dueDate) - rank(b.dueDate)
+    if (diff !== 0) return diff
+    return (a.dueDate ?? '').localeCompare(b.dueDate ?? '')
+  })
   const [adding, setAdding] = useState(false)
   const [ticked, setTicked] = useState<string[]>([])
 
@@ -250,7 +196,7 @@ export const TaskTile: React.FC<{ tasks: TaskStore; accent: string }> = ({ tasks
         </div>
 
         {adding ? (
-          <QuickAdd tasks={tasks} onDone={() => setAdding(false)} className="mt-1" />
+          <QuickAdd tasks={tasks} dueDate={todayKey} onDone={() => setAdding(false)} className="mt-1" />
         ) : open.length === 0 ? (
           <motion.div
             initial={{ opacity: 0, scale: 0.96 }}

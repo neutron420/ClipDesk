@@ -8,6 +8,7 @@ next-env.d.ts
 # build
 /app
 /dist
+/native/awake/ClipdeskAwake.exe
 
 # marketing / store assets (local only)
 /reel

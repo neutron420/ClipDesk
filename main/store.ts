@@ -11,6 +11,7 @@ import fs from 'fs'
 import path from 'path'
 
 export interface StoreShape {
+  awake?: { screen: boolean; focus: boolean }
   todos: unknown[]
   settings: Record<string, unknown>
   /** The user's chosen photo, held as a data URL so the renderer can show it
@@ -24,12 +25,38 @@ export interface StoreShape {
   focusLog: unknown[]
   /** Reminders set from the companion: { id, at, message }. */
   reminders: unknown[]
+  /** Text notes & links clipped to the Files shelf. */
+  clips: unknown[]
+  /** Saved web bookmarks and folders shown in the Bookmarks notch view. */
+  bookmarks: unknown[]
+  bookmarkFolders: unknown[]
+  /** Freeform Notepad contents from the Workspace card. */
+  notepad: string
   /** Whether the user let Clipdesk read Claude Code's and Codex's logins to
    *  fetch plan limits (ipc/limits.ts). null: not asked yet. */
   aiConsent: boolean | null
 }
 
-const defaults: StoreShape = { todos: [], settings: {}, photo: null, shelf: [], pins: [], focusLog: [], reminders: [], aiConsent: null }
+const DEFAULT_BOOKMARK_FOLDERS = [
+  { id: 'design', name: 'Design' },
+  { id: 'reading', name: 'Reading' },
+  { id: 'work', name: 'Work' },
+]
+
+const defaults: StoreShape = {
+  todos: [],
+  settings: {},
+  photo: null,
+  shelf: [],
+  pins: [],
+  focusLog: [],
+  reminders: [],
+  clips: [],
+  bookmarks: [],
+  bookmarkFolders: DEFAULT_BOOKMARK_FOLDERS,
+  notepad: '',
+  aiConsent: null,
+}
 
 /** A first launch starts with a short list that shows what the card does, instead of an empty one. */
 const welcomeTasks = () =>

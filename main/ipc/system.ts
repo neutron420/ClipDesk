@@ -1,5 +1,7 @@
 /** Readings about the machine itself. */
 import { BrowserWindow, desktopCapturer, ipcMain, screen } from 'electron'
+import { registerAwake } from '../keepAwake'
+export { stopAwake as stopSystemIpc } from '../keepAwake'
 import os from 'os'
 import { readStore } from '../store'
 
@@ -44,6 +46,8 @@ export function registerSystemIpc() {
     else glassOn.delete(window.id)
     applyContentProtection()
   })
+
+  registerAwake()
 
   /** The capture source for the display the notch is on, for the renderer to stream. */
   ipcMain.handle('glass:source', async (event) => {

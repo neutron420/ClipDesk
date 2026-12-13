@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
 export interface Timer {
+  deadline: number | null
   remaining: number
   remainingMs: number
   /** The full length of the current run, so progress can be drawn. */
@@ -74,6 +75,7 @@ export function useTimer(): Timer {
   }
 
   return {
+    deadline: isRunning ? deadlineRef.current : null,
     remaining: Math.ceil(remainingMs / 1000),
     remainingMs,
     durationMs,

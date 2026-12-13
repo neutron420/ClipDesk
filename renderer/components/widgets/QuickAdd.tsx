@@ -7,7 +7,7 @@ import type { TaskStore } from '../../hooks/useTasks'
  * grows line by line as the words wrap (Shift+Enter is not a new line: a task
  * is one thought), and scrolls past a few lines.
  */
-export const QuickAdd: React.FC<{ tasks: TaskStore; onDone: () => void; className?: string }> = ({ tasks, onDone, className = '' }) => {
+export const QuickAdd: React.FC<{ tasks: TaskStore; onDone: () => void; className?: string; dueDate?: string | null }> = ({ tasks, onDone, className = '', dueDate }) => {
   const [draft, setDraft] = useState('')
 
   return (
@@ -23,7 +23,7 @@ export const QuickAdd: React.FC<{ tasks: TaskStore; onDone: () => void; classNam
       onKeyDown={(event) => {
         if (event.key === 'Enter') {
           event.preventDefault()
-          tasks.add(draft)
+          tasks.add(draft, dueDate ? { dueDate } : undefined)
           onDone()
         }
         if (event.key === 'Escape') onDone()

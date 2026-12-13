@@ -89,6 +89,35 @@ nextjs-portal,
     transform: translateX(0);
   }
 }
+
+@keyframes notch-eq {
+  0%,
+  100% {
+    transform: scaleY(0.26);
+  }
+  35% {
+    transform: scaleY(0.92);
+  }
+  65% {
+    transform: scaleY(0.48);
+  }
+  82% {
+    transform: scaleY(1);
+  }
+}
+
+.notch-eq-bar {
+  transform-origin: center;
+  animation: notch-eq 0.72s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notch-eq-bar {
+    animation: none;
+    transform: scaleY(0.6);
+  }
+}
 /* ---------------------------------------------------------------------------
    Glass surfaces.
 

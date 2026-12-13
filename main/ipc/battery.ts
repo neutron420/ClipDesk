@@ -7,6 +7,7 @@
  */
 import { BrowserWindow, ipcMain, powerMonitor } from 'electron'
 import { execFile } from 'child_process'
+import { updateAwakeBattery } from '../keepAwake'
 
 export interface BatteryState {
   level: number
@@ -71,6 +72,7 @@ const queryBattery = (): Promise<BatteryState> => {
 const broadcastIfChanged = async (force = false) => {
   const prev = cachedState
   const next = await queryBattery()
+  updateAwakeBattery(next.level, next.supported)
   const changed = prev.level !== next.level || prev.charging !== next.charging || prev.supported !== next.supported
   if (!force && !changed) return
   for (const window of BrowserWindow.getAllWindows()) {

@@ -17,12 +17,13 @@ const popoverPosition = (side: DockSide, flipUp: boolean) => {
 export const AudioControl: React.FC<{
   state: HudState
   flipUp?: boolean
+  compact?: boolean
   onVolume: (level: number) => void
   onToggleMute: () => void
   onSelectOutput: (id: string) => void
   onBrightness: (level: number) => void
   onOpenRefresh: () => void
-}> = ({ state, flipUp = false, onVolume, onToggleMute, onSelectOutput, onBrightness, onOpenRefresh }) => {
+}> = ({ state, flipUp = false, compact = false, onVolume, onToggleMute, onSelectOutput, onBrightness, onOpenRefresh }) => {
   const [open, setOpen] = useState(false)
   const side = useContext(DockSideContext)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -55,15 +56,37 @@ export const AudioControl: React.FC<{
 
   return (
     <div ref={rootRef} className="relative">
-      <RailButton
-        label={state.muted ? 'Sound · Muted' : `Sound · ${state.volume}%`}
-        active={open}
-        onClick={() => setOpen((o) => !o)}
-      >
-        <span className={state.muted && !open ? 'text-[#FF453A]' : undefined}>
-          <DockIcon size={12} strokeWidth={2.2} />
-        </span>
-      </RailButton>
+      {compact ? (
+        <button
+          type="button"
+          aria-label={state.muted ? 'Sound · Muted' : `Sound · ${state.volume}%`}
+          title={state.muted ? 'Sound · Muted' : `Sound · ${state.volume}%`}
+          aria-pressed={open}
+          onClick={(e) => {
+            e.stopPropagation()
+            setOpen((o) => !o)
+          }}
+          className={`grid h-[24px] w-[24px] shrink-0 place-items-center rounded-[7px] transition-colors ${
+            open
+              ? 'bg-white/[0.16] text-white'
+              : state.muted
+                ? 'text-[#FF453A] hover:bg-white/[0.08]'
+                : 'text-white/50 hover:bg-white/[0.08] hover:text-white'
+          }`}
+        >
+          <DockIcon size={12.5} strokeWidth={2.2} />
+        </button>
+      ) : (
+        <RailButton
+          label={state.muted ? 'Sound · Muted' : `Sound · ${state.volume}%`}
+          active={open}
+          onClick={() => setOpen((o) => !o)}
+        >
+          <span className={state.muted && !open ? 'text-[#FF453A]' : undefined}>
+            <DockIcon size={12} strokeWidth={2.2} />
+          </span>
+        </RailButton>
+      )}
 
       <AnimatePresence>
         {open && (

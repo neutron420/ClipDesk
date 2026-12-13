@@ -1,86 +1,80 @@
 import React, { useEffect, useRef, useState } from 'react'
 import Head from 'next/head'
-import { AnimatePresence, motion } from 'motion/react'
-import { Bell, FolderOpen, LayoutGrid, ListTodo, Settings as Cog, Shapes } from 'lucide-react'
-import { NotchChassis, CHROME_X, CHROME_Y, PAD } from '../components/notch/NotchChassis'
+import { motion } from 'motion/react'
+import {
+  BellRinging,
+  BookmarkSimple,
+  CaretLeft,
+  ChartBar,
+  Coffee,
+  FrameCorners,
+  GearSix,
+  Kanban,
+  MusicNotes,
+  Paperclip,
+  SquaresFour,
+  X,
+} from '@phosphor-icons/react'
+import { NotchChassis, CHROME_X, CHROME_Y } from '../components/notch/NotchChassis'
 import { AmbientVideo } from '../components/notch/AmbientVideo'
-import { CollapsedStatus, type Moment } from '../components/notch/CollapsedStatus'
-import { ViewRail, RailButton, type ViewDefinition } from '../components/notch/ViewSwitcher'
-import { SettingsPanel, DEFAULT_SETTINGS, DOCK_SCALE, SETTINGS_PANE, type SectionId, type Settings } from '../components/widgets/SettingsPanel'
-import { WidgetsView, WIDGETS_HEIGHT, WIDGETS_WIDTH } from '../components/widgets/WidgetsView'
+import { CollapsedStatus, FocusTimerSidePill, type Moment } from '../components/notch/CollapsedStatus'
+import { SettingsPanel, DEFAULT_SETTINGS, SETTINGS_PANE, type SectionId, type Settings } from '../components/widgets/SettingsPanel'
 import { MusicView, MUSIC_HEIGHT, MUSIC_WIDTH } from '../components/widgets/MusicView'
 import { NotificationsView, NOTIFICATIONS_HEIGHT, NOTIFICATIONS_WIDTH } from '../components/widgets/NotificationsView'
 import { AudioControl } from '../components/widgets/AudioControl'
+import { WorkspaceView, WORKSPACE_HEIGHT, WORKSPACE_WIDTH, workspaceWidth } from '../components/widgets/WorkspaceView'
 import { DeskView, DESK_WIDTH, DESK_HEIGHT } from '../components/widgets/DeskView'
+import { InsightsView, INSIGHTS_HEIGHT, INSIGHTS_WIDTH } from '../components/widgets/InsightsView'
 import { AppsRow } from '../components/widgets/AppsRow'
 import { useFocusLog } from '../hooks/useFocusLog'
 import { FileStrip, SHELF_HEIGHT, shelfWidth } from '../components/widgets/FileStrip'
+import { BookmarksView, BOOKMARKS_HEIGHT, BOOKMARKS_WIDTH } from '../components/widgets/BookmarksView'
 import { CaptureView, CAPTURE_HEIGHT, CAPTURE_WIDTH } from '../components/widgets/CaptureView'
 import { DoneView, DONE_HEIGHT, DONE_WIDTH } from '../components/widgets/DoneView'
 import { ReminderView, REMINDER_HEIGHT, REMINDER_WIDTH } from '../components/widgets/ReminderView'
 import { useReminders, type Reminder } from '../hooks/useReminders'
 import type { FileItem } from '../hooks/useFiles'
-import { botAvatarPalette } from 'bot-avatars'
-import { CompanionTile, COMPANION_MODES, COMPANION_WIDTH, COMPANION_OPEN_WIDTH, COMPANION_REMINDER_WIDTH, COMPANION_TIME_WIDTH, type CompanionMode } from '../components/widgets/CompanionTile'
-import { MediaTile, TimeTile, TaskTile, MEDIA_WIDTH, TIME_WIDTH, TASK_WIDTH } from '../components/widgets/GlanceTiles'
-import { FocusTile, FOCUS_WIDTH } from '../components/widgets/FocusTile'
-import { StatusTile, STATUS_WIDTH, statusShown, type StatusPage } from '../components/widgets/StatusTile'
-import { AiOrbs, providerWidth, visibleLimits } from '../components/widgets/AiOrbs'
-import { AloneContext, TILE, TILE_GAP } from '../components/ui/tile'
-import { MAX_CARDS } from '../lib/glance'
 import { onStoreChange } from '../lib/store'
-import { usePhoto } from '../hooks/usePhoto'
 import { useNowPlaying } from '../hooks/useNowPlaying'
 import { useDominantColor } from '../hooks/useDominantColor'
 import { useTimer } from '../hooks/useTimer'
+import { useKeepAwake } from '../hooks/useKeepAwake'
+import { AwakePill, KeepAwakeView } from '../components/widgets/KeepAwakeView'
 import { useTasks } from '../hooks/useTasks'
-import { refreshAiLimits, useAiLimits } from '../hooks/useAiLimits'
 import { usePrivacy } from '../hooks/usePrivacy'
 import { useHeadphones } from '../hooks/useHeadphones'
 import { useBattery } from '../hooks/useBattery'
-import { useScreenTime } from '../hooks/useScreenTime'
 import { useHud } from '../hooks/useHud'
 import { useAgentActivity } from '../hooks/useAgentActivity'
 import { useNotifications } from '../hooks/useNotifications'
+import { useBookmarks, type BookmarkToastPayload } from '../hooks/useBookmarks'
 
-const SpotifyIcon: React.FC = () => (
-  <svg viewBox="0 0 24 24" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" aria-hidden>
-    <path d="M4.5 9.2c4.8-1.4 10.6-1 15 1.3" />
-    <path d="M6 13.3c3.9-1 8.4-.7 12 1.1" />
-    <path d="M7.5 17.2c3-.7 6.3-.5 9 .9" />
-  </svg>
-)
+const headerSpring = { type: 'spring' as const, stiffness: 620, damping: 38, mass: 0.7 }
 
-/** The places to go, as circles on the dock. Settings is a control, not a
- *  place, so it sits after them with the lock. */
-const VIEWS: ViewDefinition[] = [
-  { id: 'glance', label: 'Home', icon: <LayoutGrid size={12} strokeWidth={2.2} /> },
-  { id: 'music', label: 'Spotify', icon: <SpotifyIcon /> },
-  { id: 'widgets', label: 'Widgets', icon: <Shapes size={12} strokeWidth={2.2} /> },
-  { id: 'desk', label: 'Focus & tasks', icon: <ListTodo size={12} strokeWidth={2.2} /> },
-  { id: 'files', label: 'Files', icon: <FolderOpen size={12} strokeWidth={2.2} /> },
+/** Switchable top-bar destinations matching the reference header order and icon set. */
+const HEADER_TABS = [
+  { id: 'workspace', label: 'Workspace', text: 'Workspace' as string | undefined, icon: <SquaresFour size={13.5} weight="regular" />, hideIconInWide: true },
+  { id: 'desk', label: 'Week', text: 'Week' as string | undefined, icon: <Kanban size={13.5} weight="regular" />, hideIconInWide: true },
+  { id: 'files', label: 'Files', icon: <Paperclip size={13.5} weight="regular" />, hideIconInWide: false },
+  { id: 'bookmarks', label: 'Bookmarks', icon: <BookmarkSimple size={13.5} weight="regular" />, hideIconInWide: false },
+  { id: 'music', label: 'Spotify', icon: <MusicNotes size={13.5} weight="regular" />, hideIconInWide: false },
+  { id: 'insights', label: 'Insights', icon: <ChartBar size={13.5} weight="regular" />, hideIconInWide: false },
 ]
 
-/** Each view sets the shell it needs; the notch springs between them. */
 const SIZES: Record<string, { width: number; height: number }> = {
-  music: { width: MUSIC_WIDTH, height: MUSIC_HEIGHT },
-  widgets: { width: WIDGETS_WIDTH, height: WIDGETS_HEIGHT },
+  awake: { width: CHROME_X + 364, height: CHROME_Y + 284 },
+  workspace: { width: WORKSPACE_WIDTH, height: WORKSPACE_HEIGHT },
   desk: { width: DESK_WIDTH, height: DESK_HEIGHT },
+  insights: { width: INSIGHTS_WIDTH, height: INSIGHTS_HEIGHT },
+  bookmarks: { width: BOOKMARKS_WIDTH, height: BOOKMARKS_HEIGHT },
   notifications: { width: NOTIFICATIONS_WIDTH, height: NOTIFICATIONS_HEIGHT },
-  settings: { width: CHROME_X + 620, height: CHROME_Y + SETTINGS_PANE },
+  music: { width: MUSIC_WIDTH, height: MUSIC_HEIGHT },
+  settings: { width: CHROME_X + 604, height: CHROME_Y + SETTINGS_PANE },
 }
 
-/** How far a left- or right-aligned notch sits from the screen's edge; its curved ears need the room. */
 const EDGE_MARGIN = 20
-/** The notch's side padding around the card row. */
-const PADDING = PAD
-/** The bar, a clear step, the cards, and room below them. */
-const GLANCE_HEIGHT = CHROME_Y + TILE
-
-/** The battery levels that each get a warning on the way down, lowest first. */
 const LOW_STEPS = [0.1, 0.2]
 
-/** Calls `announce` with a name newly in `names` since the last change. */
 function useArrivals(names: string[], announce: (name: string) => void) {
   const key = names.join(';')
   const last = useRef<string[]>([])
@@ -98,53 +92,83 @@ export default function HomePage() {
   const tasks = useTasks()
   const reminders = useReminders()
   const focusLog = useFocusLog(timer)
-  const [view, setView] = useState('glance')
+  const bookmarks = useBookmarks()
+
+  const [view, setView] = useState('workspace')
   const [settingsSection, setSettingsSection] = useState<SectionId>('notch')
   const [openKey, setOpenKey] = useState(0)
-  // A file dragged over the notch from outside: open Files, where the shelf is
-  // waiting to take it.
+  const awake = useKeepAwake(timer.deadline)
+  const keepAwake = awake.state.active
+  const beforeAwake = useRef('workspace')
+  const openAwake = () => {
+    if (view !== 'awake') beforeAwake.current = view
+    setView('awake')
+    setOpenKey((key) => key + 1)
+  }
+
+  // Dragging files opens Files; dragging browser URLs drops directly into Bookmarks.
   const [dragging, setDragging] = useState(false)
-  // The shelf's size follows what is on it: a slim well, widening per file.
+  const [draggingLink, setDraggingLink] = useState(false)
   const [shelfCount, setShelfCount] = useState(0)
+
   useEffect(() => {
-    let depth = 0
+    let fileDepth = 0
+    let linkDepth = 0
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
+    const hasLink = (event: DragEvent) => {
+      const types = Array.from(event.dataTransfer?.types ?? [])
+      return !types.includes('Files') && (types.includes('text/uri-list') || types.includes('URL') || types.includes('text/x-moz-url'))
+    }
     const enter = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth += 1
-      setDragging(true)
-      setView('files')
+      if (hasFiles(event)) {
+        fileDepth += 1
+        setDragging(true)
+        setView('files')
+      } else if (hasLink(event) && !notchOpen.current) {
+        linkDepth += 1
+        setDraggingLink(true)
+      }
     }
     const leave = (event: DragEvent) => {
-      if (!hasFiles(event)) return
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setDragging(false)
+      if (hasFiles(event)) {
+        fileDepth = Math.max(0, fileDepth - 1)
+        if (fileDepth === 0) setDragging(false)
+      } else if (hasLink(event)) {
+        linkDepth = Math.max(0, linkDepth - 1)
+        if (linkDepth === 0) setDraggingLink(false)
+      }
     }
     const end = () => {
-      depth = 0
+      fileDepth = 0
+      linkDepth = 0
       setDragging(false)
+      setDraggingLink(false)
     }
-    // A drop anywhere on the notch lands on the shelf, not only on its well
-    // (which handles its own drops and marks them handled). If the shelf is
-    // not on screen yet (the notch was still opening), the paths are saved
-    // straight to its list and it shows them when it appears.
     const drop = (event: DragEvent) => {
       end()
-      if (event.defaultPrevented || !hasFiles(event)) return
-      event.preventDefault()
-      const paths = Array.from(event.dataTransfer?.files ?? [])
-        .map((file) => window.bridge?.pathOf(file) ?? '')
-        .filter(Boolean)
-      if (!paths.length) return
-      setView('files')
-      const taken = !window.dispatchEvent(new CustomEvent('shelf:add', { detail: paths, cancelable: true }))
-      if (!taken)
-        void window.bridge
-          ?.invoke<string[]>('store:get', 'shelf')
-          .then((list) => window.bridge?.invoke('store:set', 'shelf', [...(list ?? []).filter((p) => !paths.includes(p)), ...paths]))
+      if (event.defaultPrevented) return
+      if (hasFiles(event)) {
+        event.preventDefault()
+        const paths = Array.from(event.dataTransfer?.files ?? [])
+          .map((file) => window.bridge?.pathOf(file) ?? '')
+          .filter(Boolean)
+        if (!paths.length) return
+        setView('files')
+        const taken = !window.dispatchEvent(new CustomEvent('shelf:add', { detail: paths, cancelable: true }))
+        if (!taken)
+          void window.bridge
+            ?.invoke<string[]>('store:get', 'shelf')
+            .then((list) => window.bridge?.invoke('store:set', 'shelf', [...(list ?? []).filter((p) => !paths.includes(p)), ...paths]))
+        return
+      }
+      if (hasLink(event)) {
+        const droppedUrl = (event.dataTransfer?.getData('text/uri-list') || event.dataTransfer?.getData('text/plain') || '').trim()
+        if (!droppedUrl) return
+        event.preventDefault()
+        void window.bridge?.invoke('bookmarks:add', { url: droppedUrl, source: 'drop' })
+      }
     }
-    // Anything dropped outside a drop target must not navigate the window.
-    const over = (event: DragEvent) => hasFiles(event) && event.preventDefault()
+    const over = (event: DragEvent) => (hasFiles(event) || hasLink(event)) && event.preventDefault()
     window.addEventListener('dragenter', enter)
     window.addEventListener('dragleave', leave)
     window.addEventListener('dragover', over)
@@ -158,21 +182,23 @@ export default function HomePage() {
       window.removeEventListener('dragend', end)
     }
   }, [])
-  const [hubOpen, setHubOpen] = useState(false)
-  /** Which face the Right now card shows; on Usage it stays even with nothing happening. */
-  const [statusPage, setStatusPage] = useState<StatusPage>('now')
 
-  // Moments: something happens while the notch is closed (a screenshot, a
-  // focus session ending), so it opens on it by itself for a few seconds,
-  // then folds away (hovering keeps it) and the view before it comes back.
   const [capture, setCapture] = useState<FileItem | null>(null)
   const [holdOpen, setHoldOpen] = useState(false)
   const [closeKey, setCloseKey] = useState(0)
   const notchOpen = useRef(false)
+  const wasManual = useRef(false)
+  useEffect(() => {
+    const started = awake.state.manual && !wasManual.current
+    wasManual.current = awake.state.manual
+    if (!started || view !== 'awake') return
+    const timeout = setTimeout(() => setCloseKey((key) => key + 1), 500)
+    return () => clearTimeout(timeout)
+  }, [awake.state.manual, view])
   const catchScreenshots = useRef(true)
-  /** The view to return to once a moment folds away; null when not peeking. */
   const beforePeek = useRef<string | null>(null)
   const release = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
   const peek = (target: string, ms: number) => {
     setView((current) => {
       if (beforePeek.current === null) beforePeek.current = current
@@ -187,7 +213,6 @@ export default function HomePage() {
   useEffect(
     () =>
       window.bridge?.on<string>('screenshot:new', async (file) => {
-        // Switched off, or open and in use: do not pull the notch out from under the user.
         if (!catchScreenshots.current || notchOpen.current) return
         const [item] = (await window.bridge?.invoke<FileItem[]>('files:describe', [file])) ?? []
         if (!item) return
@@ -196,9 +221,9 @@ export default function HomePage() {
       }),
     [],
   )
+
   const openChanged = (open: boolean) => {
     notchOpen.current = open
-    // Folded away: the moment is over; the notch is itself again next time.
     if (!open) {
       if (beforePeek.current !== null) setView(beforePeek.current)
       beforePeek.current = null
@@ -206,13 +231,8 @@ export default function HomePage() {
     }
   }
 
-  const { photo } = usePhoto()
   const privacy = usePrivacy()
   const headphones = useHeadphones()
-
-  // "Just connected" moments on the closed bar: headphones, a Wi-Fi network,
-  // a Bluetooth device. Each shows for a beat. What is already connected when
-  // the app starts is not news, so changes count only after a short warm-up.
   const [moment, setMoment] = useState<Moment | null>(null)
   const momentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const lastHeadphones = useRef(0)
@@ -244,22 +264,14 @@ export default function HomePage() {
     privacy.bluetooth.map((device) => device.name),
     (name) => {
       const charge = privacy.bluetooth.find((device) => device.name === name)?.battery
-      // Headphones already had their moment a moment ago: one is enough,
-      // unless this one brings the charge, which that one could not know.
       const said = Date.now() - lastHeadphones.current < 30000
       if (!warm.current || (said && charge == null)) return
       show({ kind: 'bluetooth', name, detail: charge == null ? undefined : `Connected · ${charge}%` })
     },
   )
-
-  // An app taking the microphone or camera: its name, in the dot's colour.
-  // Whatever was already in use when the app started is not news either.
   useArrivals(privacy.micApps, (name) => warm.current && show({ kind: 'mic', name, detail: 'Microphone' }))
   useArrivals(privacy.cameraApps, (name) => warm.current && show({ kind: 'camera', name, detail: 'Camera' }))
 
-  // The battery: unplugging and plugging in each get a moment with the charge,
-  // and running low gets one at each step down. A desktop never changes state,
-  // so it never says anything; the state at start is not news.
   const battery = useBattery()
   const lastCharging = useRef<boolean | null>(null)
   useEffect(() => {
@@ -269,7 +281,7 @@ export default function HomePage() {
       show(battery.charging ? { kind: 'charging', name: 'Charging', detail: charge } : { kind: 'battery', name: 'On battery', detail: charge })
     lastCharging.current = battery.charging
   }, [battery.supported, battery.charging])
-  /** The lowest step already warned about; charging starts over. */
+
   const warnedAt = useRef(1)
   useEffect(() => {
     if (!battery.supported) return
@@ -285,17 +297,6 @@ export default function HomePage() {
 
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS)
   const settingsLoaded = useRef(false)
-  // With nothing chosen, the AI readings stand in rather than an empty notch —
-  // so they are fetched then too. Otherwise nothing is asked of Anthropic or
-  // OpenAI while the readings are switched off.
-  // Settings also needs them, to count the cards a switch would add.
-  const nothingChosen = !settings.showAvatar && !settings.showMusic && !settings.showTasks && !settings.showFocus
-  const collapsedWantsAi = settings.collapsedRight === 'ai'
-  const aiLimits = useAiLimits(settings.showAiUsage || nothingChosen || view === 'settings' || collapsedWantsAi)
-  // Switching AI usage back on after declining is what asks again (ipc/limits.ts).
-  useEffect(() => {
-    if (settings.showAiUsage || collapsedWantsAi) void refreshAiLimits()
-  }, [settings.showAiUsage, collapsedWantsAi])
 
   useEffect(() => {
     window.bridge
@@ -304,26 +305,13 @@ export default function HomePage() {
         const loadedSettings: Settings = {
           ...DEFAULT_SETTINGS,
           ...stored,
-          // Translucent became Glass, now a real blur; Mica is gone, so it is Default.
           notchStyle:
             (stored?.notchStyle as string) === 'translucent'
               ? 'glass'
               : (stored?.notchStyle as string) === 'mica'
                 ? 'black'
                 : (stored?.notchStyle ?? DEFAULT_SETTINGS.notchStyle),
-          // Focus lives in the companion now; the glance card is retired.
           showFocus: false,
-          // Older settings kept a list of topics under another name; the first
-          // one becomes the mode.
-          // The AI mode became Screen time, and Tasks became Reminder.
-          // Anything that is not a mode (nothing stored yet, or a bad value) is the default.
-          companionMode: ((mode) => (COMPANION_MODES.some((m) => m.id === mode) ? (mode as CompanionMode) : DEFAULT_SETTINGS.companionMode))(
-            (stored?.companionMode as string) === 'ai'
-              ? 'screen'
-              : (stored?.companionMode as string) === 'tasks'
-                ? 'reminder'
-                : (stored?.companionMode ?? (Array.isArray((stored as any)?.companionSays) ? (stored as any).companionSays[0] : undefined)),
-          ),
         }
 
         try {
@@ -346,12 +334,6 @@ export default function HomePage() {
 
   useEffect(() => onStoreChange<Settings>('settings', setSettings), [])
 
-  // Screen time comes from DeskTime; without it installed the option stays off.
-  const screenTime = useScreenTime(settings.collapsedRight === 'screen' || (settings.showAvatar && settings.companionMode === 'screen'))
-  const collapsedRight = settings.collapsedRight === 'screen' && !screenTime.installed ? 'time' : (settings.collapsedRight ?? 'time')
-  const companionMode = settings.companionMode === 'screen' && !screenTime.installed ? 'focus' : settings.companionMode
-
-  // A browser in front: the main process says when to tuck out of its tabs' way.
   const [tucked, setTucked] = useState(false)
   useEffect(() => {
     void window.bridge?.invoke<boolean>('notch:tucked').then((t) => setTucked(Boolean(t)))
@@ -366,48 +348,42 @@ export default function HomePage() {
 
   catchScreenshots.current = settings.catchScreenshots ?? true
 
-  // Tabs taken off the dock. On a hidden one, move to the first still shown;
-  // with none shown, the notch simply opens on the glance.
-  const shownViews = VIEWS.filter((v) => !(settings.hiddenViews ?? []).includes(v.id))
+  const shownHeaderTabs = HEADER_TABS.filter((t) => !(settings.hiddenViews ?? []).includes(t.id))
   useEffect(() => {
-    if (VIEWS.some((v) => v.id === view) && !shownViews.some((v) => v.id === view)) setView(shownViews[0]?.id ?? 'glance')
+    if (HEADER_TABS.some((v) => v.id === view) && !shownHeaderTabs.some((v) => v.id === view)) {
+      setView(shownHeaderTabs[0]?.id ?? 'workspace')
+    }
   }, [settings.hiddenViews, view])
 
-  // The apps bar's place: on the right when the tabs dock is under the notch
-  // (so the two do not stack), otherwise under the notch; or wherever chosen.
-  // They never share a side: a chosen side the dock already has (older settings) falls back to auto.
-  // Against a screen edge (notch left or right) that side has no room, so the
-  // dock and apps bar never take it.
   const align = settings.notchAlign ?? 'center'
-  const free = (['bottom', 'right', 'left'] as const).filter((side) => side !== align)
-  const chosenDock = settings.dockSide ?? 'bottom'
-  const dockSideNow = free.includes(chosenDock) ? chosenDock : 'bottom'
-  const chosenApps = settings.appsSide ?? 'auto'
-  const wantedApps = chosenApps === 'auto' ? (dockSideNow === 'bottom' ? 'right' : 'bottom') : chosenApps
-  const appsSide = wantedApps !== dockSideNow && free.includes(wantedApps) ? wantedApps : free.find((side) => side !== dockSideNow)!
-
   const isPlayingAudio = Boolean(nowPlaying?.isPlaying)
   const audioHud = useHud(settings.showHud ?? true)
   const agentActivity = useAgentActivity(settings.showAgentActivity ?? true)
   const notif = useNotifications(view === 'notifications')
   const bellActive = Boolean(notif.summary.enabled || notif.summary.unreadCount > 0 || notif.summary.permission === 'denied')
-  // The style only changes the background: the glow follows the album (when
-  // that setting is on) and the readings stay white, whatever the material.
-  const orbTint = '255, 255, 255'
 
-  const shownLimits = settings.showAiUsage || nothingChosen ? visibleLimits(aiLimits, settings.hiddenLimits) : []
-  // What the companion may speak about: the chosen windows, whether or not their cards are on.
-  const companionLimits = visibleLimits(aiLimits, settings.hiddenLimits)
-  /** The companion's colour, which the desk borrows so both views agree. */
-  const accent = settings.avatar === 'photo' ? '#ffffff' : botAvatarPalette[settings.avatar]
-  const showCompanion = settings.showAvatar && (settings.avatar !== 'photo' || Boolean(photo))
+  const [bookmarkToast, setBookmarkToast] = useState<BookmarkToastPayload | null>(null)
+  const bookmarkToastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => {
+    const offSaved = window.bridge?.on<BookmarkToastPayload>('bookmarks:saved-toast', (payload) => {
+      if (notchOpen.current && view === 'bookmarks') return
+      setBookmarkToast(payload)
+      clearTimeout(bookmarkToastTimer.current)
+      bookmarkToastTimer.current = setTimeout(() => setBookmarkToast(null), 2600)
+    })
+    const offMeta = window.bridge?.on<BookmarkToastPayload>('bookmarks:toast-meta', (payload) => {
+      setBookmarkToast((current) => (current && current.id === payload.id ? payload : current))
+    })
+    return () => {
+      offSaved?.()
+      offMeta?.()
+      clearTimeout(bookmarkToastTimer.current)
+    }
+  }, [view])
 
-  // A focus session just ended: the notch opens on the Done card alone for a
-  // few seconds, wherever the timer was started. Already open on a view that
-  // shows the timer (the glance's focus companion, the desk), it says Done there.
-  // A reminder comes due: the notch opens on it, whatever it was showing,
-  // and holds for a minute (hovering keeps it longer). Each reminder rings
-  // once per time it is set for, so a snoozed one rings again.
+  const accent = '#86EFAC'
+
+  // Due reminder or 5-min pre-meeting alert pops automatically
   const [ringing, setRinging] = useState<Reminder | null>(null)
   const rung = useRef(new Set<string>())
   useEffect(() => {
@@ -417,6 +393,7 @@ export default function HomePage() {
     setRinging(due)
     peek('reminder', 60_000)
   }, [reminders.due?.id, reminders.due?.at])
+
   const endRing = () => {
     setHoldOpen(false)
     setCloseKey((k) => k + 1)
@@ -424,59 +401,32 @@ export default function HomePage() {
 
   const wasFinished = useRef(timer.finished)
   useEffect(() => {
-    const showsTimer = view === 'desk' || (view === 'glance' && showCompanion && companionMode === 'focus')
+    const showsTimer = view === 'workspace' || view === 'desk'
     if (timer.finished && !wasFinished.current && !(notchOpen.current && showsTimer)) peek('done', 6000)
     wasFinished.current = timer.finished
   }, [timer.finished])
-  const media = settings.showMusic && nowPlaying?.title ? nowPlaying : null
-  // Focus takes the task into its own card, so the task card only stands
-  // alone without it. The time card is the last resort: only when there is
-  // nothing else at all, not even an AI reading.
-  // The card is on by default, so on a first launch it must not push the AI
-  // readings off a full glance: it yields when the cards would pass MAX_CARDS.
-  const showStatus = settings.showStatus && (statusShown(privacy, battery) || statusPage === 'usage')
-  const showAgentPill = Boolean(agentActivity)
-  const otherCards = (showCompanion ? 1 : 0) + (media ? 1 : 0) + (settings.showFocus ? 1 : 0) + (showStatus ? 1 : 0)
-  const showTaskCard = settings.showTasks && !settings.showFocus && otherCards + shownLimits.length < MAX_CARDS
-  const showTime = !showCompanion && !media && !showTaskCard && !settings.showFocus && shownLimits.length === 0
-
-  // Every card, in order, with its width — the notch is exactly as wide as
-  // they need. Past MAX_CARDS the AI cards, which come last, are the ones left off.
-  const fixed = [
-    // Wide while tasks mode shows its whole list, or focus its lengths (idle only).
-    showCompanion &&
-      (hubOpen && companionMode === 'focus' && !timer.isRunning && !(timer.remainingMs > 0 && !timer.finished)
-        ? COMPANION_OPEN_WIDTH
-        : hubOpen && companionMode === 'reminder'
-          ? COMPANION_REMINDER_WIDTH
-        : hubOpen && companionMode === 'time'
-          ? COMPANION_TIME_WIDTH
-          : COMPANION_WIDTH),
-    media && MEDIA_WIDTH,
-    showTime && TIME_WIDTH,
-    showTaskCard && TASK_WIDTH,
-    settings.showFocus && FOCUS_WIDTH,
-    // The bar's edge readings, while the notch is open: only when there are any.
-    showStatus && STATUS_WIDTH,
-  ].filter((w): w is number => typeof w === 'number')
-  const aiShown = shownLimits.slice(0, Math.max(0, MAX_CARDS - fixed.length))
-  const widths = [...fixed, ...aiShown.map(providerWidth)]
-  const glanceWidth = PADDING * 2 + widths.reduce((sum, w) => sum + w, 0) + (widths.length - 1) * TILE_GAP
 
   const size =
-    view === 'glance'
-      ? { width: Math.max(320, glanceWidth), height: GLANCE_HEIGHT }
+    view === 'workspace'
+      ? { width: workspaceWidth(settings.workspaceCards), height: WORKSPACE_HEIGHT }
       : view === 'files'
-        ? { width: shelfWidth(shelfCount), height: CHROME_Y + SHELF_HEIGHT }
-        : view === 'desk'
-          ? { width: DESK_WIDTH, height: DESK_HEIGHT }
+        ? { width: Math.max(shelfWidth(shelfCount), 660), height: CHROME_Y + SHELF_HEIGHT }
         : view === 'capture'
-          ? { width: CAPTURE_WIDTH, height: CHROME_Y + CAPTURE_HEIGHT }
+          ? { width: CAPTURE_WIDTH, height: CAPTURE_HEIGHT + 16 }
           : view === 'done'
-            ? { width: DONE_WIDTH, height: CHROME_Y + DONE_HEIGHT }
-          : view === 'reminder'
-            ? { width: REMINDER_WIDTH, height: CHROME_Y + REMINDER_HEIGHT }
-          : SIZES[view]
+            ? { width: DONE_WIDTH, height: DONE_HEIGHT + 16 }
+            : view === 'reminder'
+              ? { width: REMINDER_WIDTH, height: REMINDER_HEIGHT + 16 }
+              : (SIZES[view] ?? SIZES.workspace)
+
+  const isTransientView = view === 'capture' || view === 'done' || view === 'reminder'
+  const isCompactSubHeader = view === 'music' || view === 'notifications' || view === 'awake'
+  const timerPaused = !timer.isRunning && timer.remainingMs > 0 && !timer.finished
+  const showTimerSide =
+    (timer.isRunning || timerPaused) &&
+    !audioHud.hud &&
+    !bookmarkToast &&
+    !draggingLink
 
   return (
     <React.Fragment>
@@ -491,20 +441,19 @@ export default function HomePage() {
           <NotchChassis
             notchStyle={settings.notchStyle}
             ambient={(isOpen) => (
-              // Only behind the glance, and only when the music it belongs to is shown.
               <AmbientVideo
-                active={settings.ambientVideo && settings.showMusic && isOpen && isPlayingAudio && view === 'glance'}
-               accent={accent} />
+                active={settings.ambientVideo && settings.showMusic && isOpen && isPlayingAudio && view === 'music'}
+                accent={accent}
+              />
             )}
             expandedWidth={size.width}
             expandedHeight={size.height}
-            dockSide={dockSideNow}
             keepOpen={holdOpen}
-            belowSide={appsSide}
+            belowSide="bottom"
             below={
               (settings.deskApps ?? 'most') !== 'off' && (settings.appsOn ?? ['files']).includes(view) ? (
                 <AppsRow
-                  side={appsSide}
+                  side="bottom"
                   mode={settings.deskApps ?? 'most'}
                   favorites={settings.favoriteApps ?? []}
                   onFavorites={(ids) => setSettings((s) => ({ ...s, favoriteApps: ids }))}
@@ -516,99 +465,301 @@ export default function HomePage() {
             openKey={openKey}
             tucked={tucked}
             hudActive={Boolean(audioHud.hud)}
-            agentActive={showAgentPill}
-            forceClosedPill={showAgentPill}
+            agentActive={Boolean(agentActivity)}
+            forceClosedPill={Boolean(agentActivity) || keepAwake}
             bellActive={bellActive}
-            dockScale={DOCK_SCALE[settings.dockSize ?? 'default'] ?? 1}
-            rail={view === 'capture' || view === 'done' || view === 'reminder' ? undefined : 
-              <>
-                <ViewRail views={shownViews} active={view} onChange={setView} />
-                <AudioControl
-                  state={audioHud.state}
-                  flipUp={size.height > 250}
-                  onVolume={audioHud.setVolume}
-                  onToggleMute={() => audioHud.toggleMute()}
-                  onSelectOutput={audioHud.setOutput}
-                  onBrightness={audioHud.setBrightness}
-                  onOpenRefresh={audioHud.refresh}
-                />
-                <RailButton
-                  label={notif.summary.unreadCount > 0 ? `Notifications · ${notif.summary.unreadCount}` : 'Notifications'}
-                  active={view === 'notifications'}
-                  layoutId="rail-notifications"
-                  onClick={() => setView((current) => (current === 'notifications' ? 'glance' : 'notifications'))}
-                >
-                  <span className="relative grid place-items-center">
-                    <Bell size={12} strokeWidth={2.2} />
-                    {notif.summary.unreadCount > 0 && (
-                      <span
-                        aria-hidden
-                        className="absolute -right-[3px] -top-[3px] h-[6px] w-[6px] rounded-full bg-[#FF453A] ring-1 ring-[#0b0b0d]"
-                      />
-                    )}
-                  </span>
-                </RailButton>
-                <RailButton
-                  label="Settings"
-                  active={view === 'settings'}
-                  layoutId="rail-settings"
-                  onClick={() => {
-                    setSettingsSection('notch')
-                    setView((current) => (current === 'settings' ? 'glance' : 'settings'))
-                  }}
-                >
-                  <Cog size={12} strokeWidth={2.2} />
-                </RailButton>
-              </>
+            bookmarkToastActive={Boolean(bookmarkToast)}
+            linkDropActive={draggingLink}
+            sideWidget={
+              showTimerSide ? (
+                <FocusTimerSidePill timer={timer} notchStyle={settings.notchStyle} />
+              ) : undefined
+            }
+            sideWidgetAlign={align === 'right' ? 'left' : 'right'}
+            header={
+              isTransientView
+                ? undefined
+                : isCompactSubHeader
+                  ? ({ isPinned, togglePin, close }) => (
+                      <div className="flex w-full items-center justify-between gap-2" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="Back"
+                            title="Back"
+                            onClick={() => setView(view === 'awake' ? beforeAwake.current : 'workspace')}
+                            className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.1] text-white/80 transition-colors hover:bg-white/[0.18] hover:text-white"
+                          >
+                            <CaretLeft size={12} weight="bold" />
+                          </button>
+                          {view !== 'awake' && <button
+                            type="button"
+                            aria-label={isPinned ? 'Unlock notch auto-hide' : 'Keep notch open'}
+                            aria-pressed={isPinned}
+                            title={isPinned ? 'Pinned open' : 'Pin open'}
+                            onClick={togglePin}
+                            className={`grid h-[24px] w-[24px] place-items-center rounded-full transition-colors ${
+                              isPinned ? 'bg-white text-black' : 'bg-white/[0.08] text-white/65 hover:text-white'
+                            }`}
+                          >
+                            <FrameCorners size={12} weight={isPinned ? 'fill' : 'regular'} />
+                          </button>}
+                        </div>
+
+                        {view === 'awake' ? (
+                          <span aria-hidden className="size-[9px] rounded-full bg-white/[0.07]" />
+                        ) : view === 'music' ? (
+                          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white/75">
+                            <MusicNotes size={12.5} weight="bold" className={isPlayingAudio ? 'text-white' : 'text-white/55'} />
+                            <span>Spotify</span>
+                          </div>
+                        ) : (
+                          <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white/80">
+                            <BellRinging
+                              size={12.5}
+                              weight={notif.summary.unreadCount > 0 ? 'fill' : 'bold'}
+                              className={notif.summary.unreadCount > 0 ? 'text-amber-300' : 'text-white/65'}
+                            />
+                            <span>Notifications</span>
+                            {notif.summary.unreadCount > 0 && (
+                              <span className="rounded-full bg-white/[0.14] px-1.5 py-[1px] text-[9.5px] font-semibold tabular-nums text-white/85">
+                                {notif.summary.unreadCount} unread
+                              </span>
+                            )}
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-1.5">
+                          {view === 'notifications' && (
+                            <button
+                              type="button"
+                              aria-label="Notification settings"
+                              title="Notification settings"
+                              onClick={() => {
+                                setSettingsSection('notifications')
+                                setView('settings')
+                              }}
+                              className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.08] text-white/70 transition-colors hover:bg-white/[0.16] hover:text-white"
+                            >
+                              <GearSix size={12.5} weight="regular" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Close notch"
+                            title="Close notch"
+                            onClick={close}
+                            className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.1] text-white/80 transition-colors hover:bg-white/[0.18] hover:text-white"
+                          >
+                            <X size={11.5} weight="bold" />
+                          </button>
+                        </div>
+                      </div>
+                    )
+                  : ({ isPinned, togglePin, close }) => {
+                    const compactBar = size.width < 580
+                    return (
+                    <div
+                      className={`flex w-full items-center justify-between ${compactBar ? 'gap-1' : 'gap-2'}`}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {/* Left: Clipdesk Brand Logo + Sleek Icon Utility Capsule */}
+                      <div className={`flex min-w-0 shrink-0 items-center ${compactBar ? 'gap-1' : 'gap-2'}`}>
+                        <button
+                          type="button"
+                          onClick={() => setView('workspace')}
+                          className="flex shrink-0 items-center gap-1.5 rounded-[8px] py-0.5 pr-0.5 text-left transition-opacity hover:opacity-90"
+                        >
+                          <img
+                            src="/logo.png"
+                            alt="Clipdesk"
+                            draggable={false}
+                            className="h-[19px] w-[19px] shrink-0 rounded-[5px] object-cover"
+                          />
+                          {!compactBar && (
+                            <span className="text-[13px] font-semibold tracking-[-0.015em] text-white">
+                              Clipdesk
+                            </span>
+                          )}
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-0.5 rounded-[10px] border border-white/[0.08] bg-[#141416] p-[2px]">
+                          <button
+                            type="button"
+                            aria-label={isPinned ? 'Unlock notch auto-hide' : 'Keep notch open'}
+                            aria-pressed={isPinned}
+                            title={isPinned ? 'Pinned open · Click to auto-hide' : 'Keep notch pinned open'}
+                            onClick={togglePin}
+                            className={`grid h-[21px] w-[21px] shrink-0 place-items-center rounded-[7px] transition-colors ${
+                              isPinned
+                                ? 'bg-white text-black'
+                                : 'text-white/60 hover:bg-white/[0.08] hover:text-white'
+                            }`}
+                          >
+                            <FrameCorners size={12.5} weight={isPinned ? 'fill' : 'regular'} />
+                          </button>
+
+                          <button
+                            type="button"
+                            aria-label="Keep Awake"
+                            title={keepAwake ? 'Keep Awake is active' : 'Keep Awake'}
+                            onClick={openAwake}
+                            className={`grid h-[21px] w-[22px] shrink-0 place-items-center rounded-[7px] transition-colors ${
+                              keepAwake
+                                ? 'bg-white text-[#141416]'
+                                : 'text-white/60 hover:bg-white/[0.08] hover:text-white'
+                            }`}
+                          >
+                            <Coffee size={13} weight={keepAwake ? 'fill' : 'regular'} />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Right: Integrated Navigation Switcher Pill + Close */}
+                      <div className={`flex shrink-0 items-center ${compactBar ? 'gap-1' : 'gap-1.5'}`}>
+                        <div className={`flex items-center rounded-[10px] border border-white/[0.08] bg-[#141416] ${compactBar ? 'gap-0 p-[2px]' : 'gap-0.5 p-[2.5px]'}`}>
+                          {shownHeaderTabs.map((tab) => {
+                            const active = view === tab.id
+                            const showText = Boolean(tab.text) && !compactBar
+                            const showIcon = !tab.hideIconInWide || compactBar
+                            return (
+                              <button
+                                key={tab.id}
+                                type="button"
+                                aria-label={tab.label}
+                                aria-pressed={active}
+                                title={tab.label}
+                                onClick={() => setView(tab.id)}
+                                className={`relative flex h-[23px] items-center justify-center rounded-[7px] text-[11px] font-medium transition-colors ${
+                                  showText ? 'px-2.5' : compactBar ? 'w-[21px]' : 'w-[24px]'
+                                } ${
+                                  active
+                                    ? 'text-white'
+                                    : tab.id === 'music' && isPlayingAudio
+                                      ? 'text-white/90 hover:bg-white/[0.07]'
+                                      : 'text-white/55 hover:bg-white/[0.07] hover:text-white/95'
+                                }`}
+                              >
+                                {active && (
+                                  <motion.span
+                                    layoutId="header-active-pill"
+                                    transition={headerSpring}
+                                    className="absolute inset-0 rounded-[7px] bg-white/[0.14]"
+                                  />
+                                )}
+                                <span className="relative z-10 flex items-center gap-1">
+                                  {showIcon && tab.icon}
+                                  {showText && tab.text}
+                                </span>
+                              </button>
+                            )
+                          })}
+
+                          {/* Audio HUD Popover inside header pill */}
+                          {!compactBar && (
+                            <AudioControl
+                              compact
+                              state={audioHud.state}
+                              flipUp={false}
+                              onVolume={audioHud.setVolume}
+                              onToggleMute={() => audioHud.toggleMute()}
+                              onSelectOutput={audioHud.setOutput}
+                              onBrightness={audioHud.setBrightness}
+                              onOpenRefresh={audioHud.refresh}
+                            />
+                          )}
+
+                          {/* Upgraded Notifications Bell */}
+                          <button
+                            type="button"
+                            aria-label={notif.summary.unreadCount > 0 ? `Notifications · ${notif.summary.unreadCount}` : 'Notifications'}
+                            title="Notifications"
+                            aria-pressed={view === 'notifications'}
+                            onClick={() => setView((cur) => (cur === 'notifications' ? 'workspace' : 'notifications'))}
+                            className={`relative grid h-[23px] ${compactBar ? 'w-[21px]' : 'w-[25px]'} place-items-center rounded-[7px] transition-colors ${
+                              view === 'notifications'
+                                ? 'bg-white/[0.16] text-white'
+                                : notif.summary.unreadCount > 0
+                                  ? 'text-amber-300 hover:bg-white/[0.08]'
+                                  : 'text-white/75 hover:bg-white/[0.07] hover:text-white'
+                            }`}
+                          >
+                            <BellRinging
+                              size={13}
+                              weight={view === 'notifications' || notif.summary.unreadCount > 0 ? 'fill' : 'duotone'}
+                            />
+                            {notif.summary.unreadCount > 0 && (
+                              <span
+                                aria-hidden
+                                className="absolute right-[2px] top-[3px] h-[5.5px] w-[5.5px] rounded-full bg-[#FF453A] ring-1 ring-[#141416]"
+                              />
+                            )}
+                          </button>
+
+                          {/* Settings */}
+                          <button
+                            type="button"
+                            aria-label="Settings"
+                            title="Settings"
+                            aria-pressed={view === 'settings'}
+                            onClick={() => {
+                              setSettingsSection('notch')
+                              setView((cur) => (cur === 'settings' ? 'workspace' : 'settings'))
+                            }}
+                            className={`relative grid h-[23px] ${compactBar ? 'w-[21px]' : 'w-[24px]'} place-items-center rounded-[7px] transition-colors ${
+                              view === 'settings'
+                                ? 'bg-white/[0.14] text-white'
+                                : 'text-white/55 hover:bg-white/[0.07] hover:text-white/95'
+                            }`}
+                          >
+                            <GearSix size={13} weight="regular" />
+                          </button>
+                        </div>
+
+                        {/* Circular Close Button (×) */}
+                        <button
+                          type="button"
+                          aria-label="Close notch"
+                          title="Close notch"
+                          onClick={close}
+                          className={`grid shrink-0 place-items-center rounded-full border border-white/[0.08] bg-white/[0.07] text-white/75 transition-colors hover:bg-white/[0.16] hover:text-white ${
+                            compactBar ? 'h-[23px] w-[23px]' : 'h-[26px] w-[26px]'
+                          }`}
+                        >
+                          <X size={11} weight="bold" />
+                        </button>
+                      </div>
+                    </div>
+                  )
+                }
             }
             expandedContent={
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={view}
-                  initial={{ opacity: 0, y: 6 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -6 }}
-                  transition={{ duration: 0.16 }}
-                  className="h-full"
-                >
-                  {view === 'glance' ? (
-                    <AloneContext.Provider value={widths.length === 1}>
-                    <div className={`relative flex h-full items-start ${widths.length === 1 ? 'justify-center' : ''}`} style={{ gap: TILE_GAP }}>
-
-
-                      {showCompanion && (
-                        <CompanionTile
-                          avatar={settings.avatar}
-                          photo={photo}
-                          tasks={tasks}
-                          reminders={reminders}
-                          timer={timer}
-                          screenMs={screenTime.ms}
-                          track={nowPlaying?.title ?? null}
-                          playing={isPlayingAudio}
-                          mode={companionMode}
-                          sleeps={settings.companionSleeps ?? 'time'}
-                          minutes={settings.focusMinutes ?? 25}
-                          onMinutes={(m) => setSettings((s) => ({ ...s, focusMinutes: m }))}
-                          open={hubOpen}
-                          onToggle={() => setHubOpen((o) => !o)}
-                        />
-                      )}
-                      {media && <MediaTile media={media} tint={albumTint} />}
-                      {showTime && <TimeTile />}
-                      {showTaskCard && <TaskTile tasks={tasks} accent={accent} />}
-                      {settings.showFocus && (
-                        <FocusTile timer={timer} tasks={settings.showTasks ? tasks : undefined} minutes={settings.focusMinutes ?? 25} />
-                      )}
-                      {showStatus && <StatusTile privacy={privacy} battery={battery} accent={accent} page={statusPage} onPage={setStatusPage} />}
-                      <AiOrbs providers={aiShown} tint={orbTint} />
-                    </div>
-                    </AloneContext.Provider>
+              <motion.div
+                key={view}
+                initial={{ opacity: 0.65, y: 2 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.08, ease: 'easeOut' }}
+                className="h-full"
+              >
+                  {view === 'awake' ? (
+                    <KeepAwakeView awake={awake} pluggedIn={!battery.supported || battery.charging} />
+                  ) : view === 'workspace' ? (
+                    <WorkspaceView
+                      tasks={tasks}
+                      timer={timer}
+                      minutes={settings.focusMinutes ?? 45}
+                      onMinutes={(m) => setSettings((s) => ({ ...s, focusMinutes: m }))}
+                      timerSound={settings.timerSound ?? true}
+                      onTimerSound={(on) => setSettings((s) => ({ ...s, timerSound: on }))}
+                      log={focusLog}
+                      reminders={reminders}
+                      visibleCards={settings.workspaceCards}
+                    />
+                  ) : view === 'insights' ? (
+                    <InsightsView tasks={tasks.tasks} log={focusLog} />
                   ) : view === 'reminder' && ringing ? (
                     <ReminderView
                       reminder={ringing}
-                      avatar={settings.avatar}
-                      photo={photo}
                       accent={accent}
                       onSnooze={() => {
                         reminders.snooze(ringing.id, 5)
@@ -622,9 +773,7 @@ export default function HomePage() {
                   ) : view === 'done' ? (
                     <DoneView
                       timer={timer}
-                      minutes={settings.focusMinutes ?? 25}
-                      avatar={settings.avatar}
-                      photo={photo}
+                      minutes={settings.focusMinutes ?? 45}
                       accent={accent}
                       onDone={() => {
                         setHoldOpen(false)
@@ -642,6 +791,8 @@ export default function HomePage() {
                     />
                   ) : view === 'files' ? (
                     <FileStrip accent={accent} dragging={dragging} onCount={setShelfCount} />
+                  ) : view === 'bookmarks' ? (
+                    <BookmarksView store={bookmarks} />
                   ) : view === 'notifications' ? (
                     <NotificationsView
                       summary={notif.summary}
@@ -658,68 +809,49 @@ export default function HomePage() {
                       onOpenPrivacy={notif.openPrivacy}
                     />
                   ) : view === 'music' ? (
-                    <MusicView media={nowPlaying?.title ? nowPlaying : null} tint={albumTint} />
-                  ) : view === 'widgets' ? (
-                    <WidgetsView
-                      battery={battery}
-                      privacy={privacy}
-                      reminders={reminders}
-                      tasks={tasks.tasks}
-                      city={settings.widgetCity}
-                      tempUnit={settings.tempUnit ?? 'C'}
-                      onOpenSettings={() => {
-                        setSettingsSection('widgets')
-                        setView('settings')
-                      }}
-                      onOpenDesk={() => setView('desk')}
+                    <MusicView
+                      media={nowPlaying?.title ? nowPlaying : null}
+                      tint={albumTint}
                     />
                   ) : view === 'settings' ? (
                     <SettingsPanel
                       settings={settings}
                       onChange={setSettings}
-                      aiLimits={aiLimits}
-                      desktimeInstalled={screenTime.installed}
                       initialSection={settingsSection}
                     />
                   ) : (
                     <DeskView
-                      avatar={settings.avatar}
-                      photo={photo}
                       tasks={tasks}
                       timer={timer}
-                      minutes={settings.focusMinutes ?? 25}
-                      onMinutes={(m) => setSettings((s) => ({ ...s, focusMinutes: m }))}
-                      accent={accent}
-                      log={focusLog}
-                      track={nowPlaying?.title ?? null}
-                      playing={isPlayingAudio}
-                      sleeps={settings.companionSleeps ?? 'time'}
+                      minutes={settings.focusMinutes ?? 45}
                     />
                   )}
-                </motion.div>
-              </AnimatePresence>
+              </motion.div>
             }
           >
             {(isOpen) =>
               !isOpen && (
                 <CollapsedStatus
+                  awake={keepAwake ? <AwakePill state={awake.state} onOpen={openAwake} /> : undefined}
                   nowPlaying={nowPlaying}
                   tasks={tasks}
                   timer={timer}
-                  avatar={showCompanion ? settings.avatar : null}
-                  photo={photo}
-                  right={collapsedRight}
-                  screenMs={screenTime.ms}
-                  limits={companionLimits}
                   privacy={privacy}
                   battery={battery}
                   moment={moment}
                   hud={audioHud.hud}
-                  agent={showAgentPill ? agentActivity : null}
+                  agent={agentActivity}
                   notifications={notif.summary}
                   onOpenNotifications={() => {
                     setOpenKey((k) => k + 1)
                     setView('notifications')
+                  }}
+                  bookmarkToast={bookmarkToast}
+                  linkDrop={draggingLink}
+                  onOpenBookmarks={() => {
+                    setBookmarkToast(null)
+                    setOpenKey((k) => k + 1)
+                    setView('bookmarks')
                   }}
                 />
               )

@@ -11,11 +11,10 @@ import { registerAppsIpc } from './apps'
 import { registerUsageIpc } from './usage'
 import { registerBatteryIpc } from './battery'
 import { registerDisplayIpc } from './display'
-import { registerDesktimeIpc } from './desktime'
-import { registerWeatherIpc } from './weather'
 import { registerAudioIpc } from './audio'
 import { registerLyricsIpc } from './lyrics'
 import { registerAgentActivityIpc } from './agentActivity'
+import { registerBookmarksIpc } from './bookmarks'
 import { registerNotificationsIpc } from './notifications'
 
 export function registerIpc() {
@@ -31,11 +30,10 @@ export function registerIpc() {
   registerUsageIpc()
   registerBatteryIpc()
   registerDisplayIpc()
-  registerDesktimeIpc()
-  registerWeatherIpc()
   registerAudioIpc()
   registerLyricsIpc()
   registerAgentActivityIpc()
+  registerBookmarksIpc()
   registerNotificationsIpc()
 }
 

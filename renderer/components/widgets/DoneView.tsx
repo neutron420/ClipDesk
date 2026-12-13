@@ -1,72 +1,48 @@
 import React from 'react'
 import { motion } from 'motion/react'
-import { BotAvatar } from 'bot-avatars'
-import { CALM } from './CompanionTile'
+import { Check } from 'lucide-react'
 import { lengthSeconds } from '../../lib/focus'
 import type { Timer } from '../../hooks/useTimer'
-import type { Avatar } from './SettingsPanel'
 
-export const DONE_WIDTH = 280
-export const DONE_HEIGHT = 124
+export const DONE_WIDTH = 276
+export const DONE_HEIGHT = 104
 
 const spring = { type: 'spring' as const, stiffness: 420, damping: 22 }
-
-/** A few ways to say it, so it is not the same line every time. */
 const CHEERS = ['Done!', 'Nailed it!', 'All done!', 'Nice work!']
 
-/**
- * A focus session just ended: the notch opens on this alone. The companion
- * pops up and says so in a comic speech bubble, the classic way; how long
- * you went and what to do next sit underneath.
- */
+/** Focus completion view shown when a timer finishes. */
 export const DoneView: React.FC<{
   timer: Timer
   minutes: number
-  avatar: Avatar
-  photo: string | null
   accent: string
   onDone: () => void
-}> = ({ timer, minutes, avatar, photo, accent, onDone }) => {
+}> = ({ timer, minutes, accent, onDone }) => {
   const secs = Math.round(timer.durationMs / 1000)
   const went = secs < 60 ? `${secs} sec` : `${Math.round(secs / 60)} min`
   const [cheer] = React.useState(() => CHEERS[Math.floor(Math.random() * CHEERS.length)])
 
   return (
     <div className="flex h-full flex-col items-center justify-center" onClick={(event) => event.stopPropagation()}>
-      {/* The companion, and what it says: the bubble's tail points back at it. */}
-      <div className="flex items-center gap-2.5">
-        {/* A fixed box: the avatar draws past its size, so it gets room of its own. */}
+      <div className="flex items-center gap-3">
         <motion.div
-          className="grid h-[52px] w-[52px] shrink-0 place-items-center"
-          initial={{ y: 16, scale: 0.6, opacity: 0 }}
-          animate={{ y: 0, scale: 1, opacity: 1 }}
+          className="grid h-[44px] w-[44px] shrink-0 place-items-center rounded-full bg-[#30D158]/20 text-[#30D158] ring-1 ring-[#30D158]/40"
+          initial={{ scale: 0.5, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
           transition={spring}
         >
-          {avatar === 'photo' ? (
-            photo && <img src={photo} alt="" className="h-[44px] w-[44px] rounded-full object-cover" />
-          ) : (
-            <BotAvatar type={avatar} size={48} theme="dark" state="working" {...CALM} />
-          )}
+          <Check size={22} strokeWidth={2.8} />
         </motion.div>
-        <motion.div
-          className="relative rounded-[14px] bg-white px-3 py-1.5 shadow-[0_8px_20px_-8px_rgba(0,0,0,0.8)]"
-          style={{ originX: 0, originY: 0.5 }}
-          initial={{ scale: 0, opacity: 0, rotate: -8 }}
-          animate={{ scale: 1, opacity: 1, rotate: 0 }}
-          transition={{ type: 'spring', stiffness: 520, damping: 16, delay: 0.25 }}
-        >
-          {/* The tail: a small corner pointing left, at the companion. */}
-          <span aria-hidden className="absolute -left-[4px] top-1/2 h-[9px] w-[9px] -translate-y-1/2 rotate-45 rounded-[2px] bg-white" />
-          <span className="relative block whitespace-nowrap text-[13px] font-bold leading-tight text-black">{cheer}</span>
-          <span className="relative block whitespace-nowrap text-[10px] font-medium leading-tight text-black/50">Focus complete</span>
-        </motion.div>
+        <div>
+          <span className="block text-[14px] font-bold leading-tight text-white">{cheer}</span>
+          <span className="block text-[11px] font-medium text-white/55">Focus session complete</span>
+        </div>
       </div>
 
       <motion.div
-        className="mt-2.5 flex items-center gap-3"
+        className="mt-3 flex items-center gap-3"
         initial={{ opacity: 0, y: 6 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.35, duration: 0.22 }}
+        transition={{ delay: 0.2, duration: 0.2 }}
       >
         <span className="text-[11px] font-medium text-white/50">
           <span className="font-semibold tabular-nums" style={{ color: accent }}>

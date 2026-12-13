@@ -1,5 +1,5 @@
 import path from 'path'
-import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, session } from 'electron'
 import serve from 'electron-serve'
 import { startSmtc, stopSmtc } from './smtc'
 import { registerIpc } from './ipc'
@@ -7,12 +7,13 @@ import { stopBatteryIpc } from './ipc/battery'
 import { stopAudioIpc } from './ipc/audio'
 import { stopAgentActivityIpc } from './ipc/agentActivity'
 import { startNotifications, stopNotifications } from './notifications'
+import { startBookmarksShortcut, stopBookmarksShortcut } from './bookmarks'
 import { stopMediaIpc } from './ipc/media'
 import { stopPrivacyIpc } from './ipc/privacy'
 import { stopUsageIpc } from './ipc/usage'
 import { startScreenshotWatch, stopScreenshotWatch } from './ipc/screenshots'
 import { setupNotchWindows } from './display'
-import { applyContentProtection } from './ipc/system'
+import { applyContentProtection, stopSystemIpc } from './ipc/system'
 import { startUpdater } from './updater'
 import { checkAndApplyFullscreenState, isTucked, stopFullscreenWatch } from './fullscreen'
 
@@ -131,6 +132,27 @@ app.whenReady().then(() => {
     app.setAppUserModelId('com.neutron420.clipdesk')
   }
 
+  const isLocalClipdeskOrigin = (rawUrl: string) =>
+    rawUrl.startsWith('http://localhost:') || rawUrl.startsWith('http://127.0.0.1:') || rawUrl.startsWith('app://')
+
+  const ALLOWED_LOCAL_PERMISSIONS = new Set([
+    'media',
+    'mediaKeySystem',
+    'display-capture',
+    'clipboard-read',
+    'clipboard-sanitized-write',
+  ])
+
+  session.defaultSession.setPermissionCheckHandler((_wc, permission, requestingOrigin) => {
+    if (!isLocalClipdeskOrigin(requestingOrigin)) return false
+    return ALLOWED_LOCAL_PERMISSIONS.has(permission)
+  })
+
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    const origin = wc.getURL()
+    callback(isLocalClipdeskOrigin(origin) && ALLOWED_LOCAL_PERMISSIONS.has(permission))
+  })
+
   ipcMain.on('notch:bounds', (event, bounds: Rect[] | Rect) => {
     notchBounds.set(event.sender.id, Array.isArray(bounds) ? bounds : [bounds])
   })
@@ -165,6 +187,7 @@ app.whenReady().then(() => {
   startUpdater()
   startSmtc()
   startNotifications()
+  startBookmarksShortcut()
   startScreenshotWatch()
   setupNotchWindows(createNotchWindow, STRIP_HEIGHT)
   // Its PowerShell compiles C# on start; let the notch paint first.
@@ -172,15 +195,19 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  stopSystemIpc()
   stopNotifications()
+  stopBookmarksShortcut()
 })
 
 app.on('window-all-closed', () => {
+  stopSystemIpc()
   stopSmtc()
   stopBatteryIpc()
   stopAudioIpc()
   stopAgentActivityIpc()
   stopNotifications()
+  stopBookmarksShortcut()
   stopMediaIpc()
   stopPrivacyIpc()
   stopUsageIpc()

@@ -29,14 +29,91 @@ const labelAt = (side: AppsSide, r: { x: number; y: number; w: number; h: number
       ? { left: r.x + r.w + 10, top: r.y + r.h / 2, transform: 'translateY(-50%)' }
       : { right: `calc(100% - ${r.x - 10}px)`, top: r.y + r.h / 2, transform: 'translateY(-50%)' }
 
-const Icon: React.FC<{ app: TopApp; size?: number }> = ({ app, size = 32 }) =>
-  app.icon ? (
-    <img src={app.icon} alt="" draggable={false} className="object-contain" style={{ width: size, height: size }} />
-  ) : (
-    <span className="grid place-items-center rounded-[8px] bg-white/10 text-[11px] font-semibold text-white/70" style={{ width: size, height: size }}>
-      {app.name[0]}
-    </span>
+const darkMonochromeCache = new Map<string, boolean>()
+
+/** Detects purely neutral/black vector silhouettes (e.g. ChatGPT glyph on Windows) with transparent surround. */
+const detectDarkMonochrome = (src: string, cb: (isMonoBlack: boolean) => void) => {
+  const cached = darkMonochromeCache.get(src)
+  if (cached !== undefined) {
+    cb(cached)
+    return
+  }
+  const img = new Image()
+  img.onload = () => {
+    try {
+      const c = document.createElement('canvas')
+      c.width = 16
+      c.height = 16
+      const ctx = c.getContext('2d')
+      if (!ctx) return cb(false)
+      ctx.drawImage(img, 0, 0, 16, 16)
+      const data = ctx.getImageData(0, 0, 16, 16).data
+      let sumLuma = 0
+      let sumChroma = 0
+      let opaque = 0
+      let transparent = 0
+      for (let i = 0; i < data.length; i += 4) {
+        if (data[i + 3] > 48) {
+          const r = data[i]
+          const g = data[i + 1]
+          const b = data[i + 2]
+          sumLuma += 0.299 * r + 0.587 * g + 0.114 * b
+          sumChroma += Math.max(r, g, b) - Math.min(r, g, b)
+          opaque += 1
+        } else {
+          transparent += 1
+        }
+      }
+      const isMonoBlack =
+        opaque > 0 &&
+        transparent >= 24 &&
+        sumLuma / opaque < 42 &&
+        sumChroma / opaque < 14
+      darkMonochromeCache.set(src, isMonoBlack)
+      cb(isMonoBlack)
+    } catch {
+      cb(false)
+    }
+  }
+  img.src = src
+}
+
+const Icon: React.FC<{ app: TopApp; size?: number }> = ({ app, size = 32 }) => {
+  const [monoBlack, setMonoBlack] = useState(() => (app.icon ? darkMonochromeCache.get(app.icon) ?? false : false))
+
+  useEffect(() => {
+    if (!app.icon) return
+    let alive = true
+    detectDarkMonochrome(app.icon, (res) => {
+      if (alive) setMonoBlack(res)
+    })
+    return () => {
+      alive = false
+    }
+  }, [app.icon])
+
+  if (!app.icon) {
+    return (
+      <span className="grid place-items-center text-[11px] font-semibold text-white/75" style={{ width: size, height: size }}>
+        {app.name[0]}
+      </span>
+    )
+  }
+
+  return (
+    <img
+      src={app.icon}
+      alt=""
+      draggable={false}
+      style={{
+        width: size,
+        height: size,
+        filter: monoBlack ? 'brightness(0) invert(1)' : undefined,
+      }}
+      className="shrink-0 object-contain"
+    />
   )
+}
 
 /** One app on the row: lifts on hover, opens on tap. Favourites also get an × to take them off. */
 const AppButton: React.FC<{ app: TopApp; index: number; onRemove?: () => void; onHover: (el: HTMLElement | null, name?: string) => void }> = ({
