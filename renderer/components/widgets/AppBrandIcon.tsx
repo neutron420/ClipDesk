@@ -379,12 +379,33 @@ const BRANDS: BrandDefinition[] = [
   {
     key: 'chatgpt',
     tier: 'app',
-    match: (id, name) => id.includes('chatgpt') || id.includes('openai') || name.includes('chatgpt') || name.includes('codex'),
+    match: (id, name) => id.includes('chatgpt') || id.includes('openai') || name.includes('chatgpt') || name.includes('codex') || id.includes('codex'),
     render: (size, tone) => (
-      <svg viewBox="0 0 24 24" width={size} height={size} fill="none" stroke={tone === 'light' ? '#141715' : '#FFFFFF'} strokeWidth="2.1" strokeLinejoin="round" className="shrink-0" aria-hidden>
-        <circle cx="12" cy="12" r="3.2" />
-        <path d="M12 3.5v5.2M19.4 7.7l-4.5 2.6M19.4 16.3l-4.5-2.6M12 20.5v-5.2M4.6 16.3l4.5-2.6M4.6 7.7l4.5 2.6" strokeLinecap="round" />
-      </svg>
+      <img
+        src="/agents/codex.png"
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        style={{ width: size, height: size }}
+        className={`shrink-0 object-contain ${tone === 'light' ? 'invert' : ''}`}
+      />
+    ),
+  },
+  {
+    key: 'antigravity',
+    tier: 'app',
+    match: (id, name) => id.includes('antigravity') || name.includes('antigravity'),
+    render: (size) => (
+      <img
+        src="/agents/antigravity.png"
+        alt=""
+        width={size}
+        height={size}
+        draggable={false}
+        style={{ width: size, height: size }}
+        className="shrink-0 object-contain"
+      />
     ),
   },
   makeSimpleBrand('nvidia', 'app', siNvidia, (id, name) => id.includes('nvidia') || id.includes('nvapp') || name.includes('nvidia'), {

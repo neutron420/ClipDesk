@@ -177,7 +177,11 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
 
   const [isPinned, setIsPinned] = useState(false)
 
-  const isOpen = isHovered || isPinned || keepOpen
+  const [typing, setTyping] = useState(false)
+  useEffect(() => {
+    if (typing && !document.activeElement?.hasAttribute('data-agent-input')) setTyping(false)
+  })
+  const isOpen = isHovered || isPinned || keepOpen || typing
   const sliver = tucked && !isOpen && !hudActive && !forceClosedPill && !bookmarkToastActive && !linkDropActive
   // Locked open, the dock and apps bar step away until the pointer is back on
   // the notch, so a pinned notch is just its content. Hovering brings them
@@ -331,8 +335,8 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   }, [isOpen, expandedWidth, expandedHeight, dockSide, belowSide, sliver, hudActive, agentActive, bellActive, bookmarkToastActive, linkDropActive])
 
   useEffect(() => {
-    window.bridge?.send('notch:pinned', isPinned)
-  }, [isPinned])
+    window.bridge?.send('notch:pinned', isPinned || typing)
+  }, [isPinned, typing])
 
   /** The apps tray, in the notch's own surface so the two read as one object:
    *  a short row under the notch, or a column hanging beside it. */
@@ -386,7 +390,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
                 : sliver
                   ? WIDTH_TUCKED
                   : agentActive
-                    ? (bellActive ? 320 : 306)
+                    ? 240
                     : bellActive
                       ? 284
                       : 240,
@@ -460,6 +464,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
               isPinned,
               togglePin: () => setIsPinned((p) => !p),
               close: () => {
+                setTyping(false)
                 setIsHovered(false)
                 setIsPinned(false)
               },
@@ -485,6 +490,8 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
               // the shell springs around it. Sized by the shell instead, it was
               // laid out and repainted on every frame of the spring.
               className="absolute"
+              onFocusCapture={e => { if (e.target.hasAttribute('data-agent-input')) setTyping(true) }}
+              onBlurCapture={() => setTyping(false)}
               style={{
                 top: header ? BAR_OPEN : 6,
                 left: '50%',

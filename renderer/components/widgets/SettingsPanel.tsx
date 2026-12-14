@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, Heart, ChevronDown, LayoutGrid, type LucideIcon, PanelsTopLeft, Settings as Cog } from 'lucide-react'
+import { Bell, Bot, Heart, ChevronDown, LayoutGrid, type LucideIcon, PanelsTopLeft, Settings as Cog } from 'lucide-react'
+import { useAgentActivity, type AgentKind } from '../../hooks/useAgentActivity'
 import { useNotifications } from '../../hooks/useNotifications'
 import { AppBrandIcon } from './AppBrandIcon'
+import { AgentMark } from './AgentMark'
 import type { DockSide } from '../notch/ViewSwitcher'
 import type { AppsSide, DeskApps } from './AppsRow'
 
@@ -31,6 +33,7 @@ export interface Settings {
   catchScreenshots: boolean
   showHud?: boolean
   showAgentActivity?: boolean
+  askAgents?: boolean
   deskApps: DeskApps
   favoriteApps: string[]
   appsOn: string[]
@@ -43,6 +46,7 @@ export interface Settings {
   shrinkOverApps?: boolean
   shrinkApps?: string[]
   hideInScreenshots?: boolean
+  autoCheckUpdates?: boolean
   dockSize?: DockSize
 }
 
@@ -63,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   catchScreenshots: true,
   showHud: true,
   showAgentActivity: true,
+  askAgents: false,
   deskApps: 'most',
   favoriteApps: [],
   appsOn: ['files'],
@@ -75,6 +80,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shrinkOverApps: false,
   shrinkApps: [],
   hideInScreenshots: false,
+  autoCheckUpdates: true,
   dockSize: 'default',
 }
 
@@ -95,6 +101,7 @@ const VIEWS = [
   { id: 'files', label: 'Files' },
   { id: 'bookmarks', label: 'Bookmarks' },
   { id: 'music', label: 'Spotify' },
+  { id: 'agents', label: 'Agents' },
 ] as const
 
 const halt = (event: React.SyntheticEvent) => event.stopPropagation()
@@ -216,12 +223,15 @@ const Chips: React.FC<{
 )
 
 /** One setting: what it is, a line on what it does, and its control. */
-const Row: React.FC<{ title: string; detail?: string; children?: React.ReactNode; below?: React.ReactNode }> = ({ title, detail, children, below }) => (
+const Row: React.FC<{ title: string; detail?: string; icon?: React.ReactNode; children?: React.ReactNode; below?: React.ReactNode }> = ({ title, detail, icon, children, below }) => (
   <div className="px-3 py-2.5">
     <div className="flex min-h-[22px] items-center justify-between gap-4">
-      <div className="min-w-0">
-        <div className="text-[12.5px] text-white/90">{title}</div>
-        {detail && <div className="mt-0.5 text-[10.5px] leading-snug text-white/40">{detail}</div>}
+      <div className="flex min-w-0 items-center gap-2.5">
+        {icon && <span className="grid shrink-0 place-items-center">{icon}</span>}
+        <div className="min-w-0">
+          <div className="text-[12.5px] text-white/90">{title}</div>
+          {detail && <div className="mt-0.5 text-[10.5px] leading-snug text-white/40">{detail}</div>}
+        </div>
       </div>
       {children}
     </div>
@@ -313,8 +323,37 @@ const More: React.FC<{ label: string; children: React.ReactNode }> = ({ label, c
 // ── Sections ────────────────────────────────────────────────────────────────
 
 /** The blocks of settings; a sidebar section shows one or more of them. */
-type PartId = 'workspaceCards' | 'closed' | 'notifications' | 'apps' | 'tabs' | 'look' | 'general'
-export type SectionId = 'notch' | 'notifications' | 'layout' | 'general'
+type PartId = 'agents' | 'workspaceCards' | 'closed' | 'notifications' | 'apps' | 'tabs' | 'look' | 'general'
+export type SectionId = 'agents' | 'notch' | 'notifications' | 'layout' | 'general'
+
+function AgentConnections() {
+  const { installed } = useAgentActivity()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const configure = async (kind: AgentKind) => {
+    setBusy(true)
+    setError('')
+    try {
+      await window.bridge.invoke('agent:configure', kind, !installed.includes(kind))
+    } catch (e) {
+      setError(String(e).split('Error: ').pop() || 'Could not update hooks.')
+    } finally { setBusy(false) }
+  }
+  return <Group note="Connect adds local hooks to the agent’s config. Restart the agent, then review Codex hooks with /hooks. Disconnect removes Clipdesk hooks.">
+    {(['claude', 'codex', 'antigravity'] as const).map(kind => (
+      <Row
+        key={kind}
+        icon={<AgentMark kind={kind} size={17} />}
+        title={{ claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[kind]}
+        detail={kind === 'claude' ? 'Messages after a tool call or at turn end' : kind === 'codex' ? 'Queue the next prompt' : 'Queue at turn end · Approve in app'}>
+        <button disabled={busy} className="rounded-full bg-white/10 px-3 py-1 text-[11px] hover:bg-white/20 disabled:opacity-50" onClick={() => void configure(kind)}>
+          {installed.includes(kind) ? 'Disconnect' : 'Connect'}
+        </button>
+      </Row>
+    ))}
+    {error && <p role="alert" className="p-2 text-[11px] text-red-300">{error}</p>}
+  </Group>
+}
 
 const SECTIONS: {
   id: SectionId
@@ -344,6 +383,14 @@ const SECTIONS: {
     parts: [{ id: 'notifications', title: '' }],
   },
   {
+    id: 'agents',
+    label: 'AI agents',
+    subtitle: 'Monitor local sessions and connect optional controls',
+    color: 'linear-gradient(180deg, #f19974, #bf5935)',
+    icon: Bot,
+    parts: [{ id: 'agents', title: '' }],
+  },
+  {
     id: 'layout',
     label: 'Look',
     subtitle: 'How the notch looks, and where it sits.',
@@ -366,52 +413,148 @@ interface SettingsPanelProps {
   onChange: React.Dispatch<React.SetStateAction<Settings>>
   /** Optional section to jump to when opened from another view. */
   initialSection?: SectionId
+  /** Open the in-notch Update notification card directly. */
+  onOpenUpdate?: () => void
 }
 
-/** The updater's state, as main/updater.ts reports it. */
+/** The updater's state, matching main/updater.ts. */
 type UpdateState = {
-  status: 'dev' | 'store' | 'idle' | 'checking' | 'none' | 'error' | 'downloading' | 'ready'
+  status: 'dev' | 'store' | 'idle' | 'checking' | 'none' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'
   version: string
   next?: string
+  releaseNotes?: string[]
   percent?: number
+  error?: string
+  autoCheck: boolean
+  justUpdatedFrom?: string | null
 }
 
-/** Version, update status, and the one thing to do about it. */
-const UpdateRow: React.FC = () => {
+/** About Clipdesk card: authoritative version, update status, release actions, and auto-check preference. */
+const UpdateRow: React.FC<{ onOpenUpdate?: () => void }> = ({ onOpenUpdate }) => {
   const [update, setUpdate] = useState<UpdateState | null>(null)
   React.useEffect(() => {
     void window.bridge?.invoke<UpdateState>('update:get').then(setUpdate)
     return window.bridge?.on<UpdateState>('update:state', setUpdate)
   }, [])
   if (!update) return null
-  const detail = {
-    dev: 'Updates run in the installed app',
-    store: 'Updates come from the Microsoft Store',
-    idle: undefined,
-    checking: 'Checking for updates…',
-    none: 'Up to date',
-    error: "Couldn't check for updates",
-    downloading: `Downloading ${update.next ?? ''} · ${update.percent ?? 0}%`,
-    // It installs itself once the PC is left alone for a minute; nothing to press.
-    ready: `Version ${update.next} installs when you step away`,
+
+  const channelLabel =
+    update.status === 'store'
+      ? 'Microsoft Store edition'
+      : update.status === 'dev'
+        ? 'Development build'
+        : 'GitHub Releases (HTTPS + SHA-512)'
+
+  const statusText = {
+    dev: 'Updates run in the installed Windows app',
+    store: 'Managed automatically by Microsoft Store',
+    idle: 'Up to date · Automatic checking active',
+    checking: 'Checking GitHub Releases…',
+    none: 'Up to date — latest version installed',
+    error: update.error ?? "Couldn't check for updates",
+    available: `Version ${update.next ?? ''} available`,
+    downloading: `Downloading v${update.next ?? ''} · ${update.percent ?? 0}%`,
+    ready: `Version ${update.next ?? ''} ready to install`,
+    installing: `Installing v${update.next ?? ''}…`,
   }[update.status]
-  const busy = update.status === 'checking' || update.status === 'downloading' || update.status === 'dev'
+
+  const busy = update.status === 'checking' || update.status === 'downloading' || update.status === 'installing' || update.status === 'dev'
+  const showAutoToggle = update.status !== 'store'
+
   return (
-    <Row title={`Version ${update.version}`} detail={detail}>
-      {update.status !== 'store' && update.status !== 'ready' && (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={(event) => {
-            halt(event)
-            void window.bridge?.invoke('update:check')
-          }}
-          className="h-[24px] shrink-0 rounded-full bg-white/[0.08] px-3 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white disabled:opacity-35"
-        >
-          Check for updates
-        </button>
+    <>
+      <Row
+        icon={<img src="/logo.png" alt="Clipdesk" className="h-[22px] w-[22px] rounded-[6px] object-cover" />}
+        title={`About Clipdesk · Version ${update.version}`}
+        detail={`${channelLabel} · ${statusText}`}
+        below={
+          (update.status === 'available' || update.status === 'downloading' || update.status === 'ready') &&
+          update.releaseNotes &&
+          update.releaseNotes.length > 0 ? (
+            <div className="space-y-1">
+              <div className="text-[10.5px] font-medium text-white/75">
+                {update.releaseNotes.slice(0, 2).map((line, i) => (
+                  <p key={i} className="truncate">• {line}</p>
+                ))}
+              </div>
+              {onOpenUpdate && (
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    halt(event)
+                    onOpenUpdate()
+                  }}
+                  className="text-[10.5px] font-medium text-[#64D2FF] hover:underline"
+                >
+                  Open update details
+                </button>
+              )}
+            </div>
+          ) : undefined
+        }
+      >
+        <div className="flex shrink-0 items-center gap-1.5">
+          {update.status === 'available' && (
+            <>
+              <button
+                type="button"
+                onClick={(event) => {
+                  halt(event)
+                  void window.bridge?.invoke('update:open-notes')
+                }}
+                className="h-[24px] shrink-0 rounded-full bg-white/[0.08] px-2.5 text-[10.5px] font-medium text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white"
+              >
+                Notes
+              </button>
+              <button
+                type="button"
+                onClick={(event) => {
+                  halt(event)
+                  void window.bridge?.invoke('update:download')
+                }}
+                className="h-[24px] shrink-0 rounded-full bg-white px-3 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+              >
+                Update Now
+              </button>
+            </>
+          )}
+          {update.status === 'ready' && (
+            <button
+              type="button"
+              onClick={(event) => {
+                halt(event)
+                void window.bridge?.invoke('update:install')
+              }}
+              className="h-[24px] shrink-0 rounded-full bg-[#30D158] px-3 text-[11px] font-semibold text-black transition-opacity hover:opacity-90"
+            >
+              Restart to Update
+            </button>
+          )}
+          {update.status !== 'store' && update.status !== 'available' && update.status !== 'ready' && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={(event) => {
+                halt(event)
+                void window.bridge?.invoke('update:check')
+              }}
+              className="h-[24px] shrink-0 rounded-full bg-white/[0.08] px-3 text-[11px] font-medium text-white/75 transition-colors hover:bg-white/[0.14] hover:text-white disabled:opacity-35"
+            >
+              Check for updates
+            </button>
+          )}
+        </div>
+      </Row>
+      {showAutoToggle && (
+        <Row title="Automatic updates" detail="Notify when a new release is available">
+          <Switch
+            label="Automatic updates"
+            on={update.autoCheck}
+            onChange={(v) => void window.bridge?.invoke('update:set-auto', v)}
+          />
+        </Row>
       )}
-    </Row>
+    </>
   )
 }
 
@@ -436,7 +579,7 @@ export interface DisplayInfo {
  * left, one section at a time on the right as grouped rows, and every row
  * saying in plain words what it changes.
  */
-export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange, initialSection }) => {
+export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange, initialSection, onOpenUpdate }) => {
   const notif = useNotifications(false)
   const [excludeInput, setExcludeInput] = useState('')
   const [clearedNote, setClearedNote] = useState(false)
@@ -486,6 +629,19 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
       : ['tasks', 'focus', 'notepad', 'calendar']
 
   const content: Record<PartId, React.ReactNode> = {
+    agents: (
+      <div className="space-y-3">
+        <Group note="Unanswered requests return to the agent after five minutes. Multiple-choice questions stay in the agent.">
+          <Row title="Show agent activity" detail="Read recent prompts, tools and replies from local logs">
+            <Switch label="Show agent activity" on={settings.showAgentActivity !== false} onChange={v => set('showAgentActivity', v)} />
+          </Row>
+          <Row title="Ask me in the notch" detail="For supported Claude Code and Codex requests">
+            <Switch label="Ask me in the notch" on={settings.askAgents === true} disabled={settings.showAgentActivity === false} onChange={v => set('askAgents', v)} />
+          </Row>
+        </Group>
+        <AgentConnections />
+      </div>
+    ),
     workspaceCards: (
       <Group note="Hide workspace cards you do not need; keep at least one visible.">
         {WORKSPACE_CARD_OPTIONS.map((card) => {
@@ -523,13 +679,6 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
           </Row>
           <Row title="Volume & brightness HUD" detail="Briefly expands closed notch on change">
             <Switch label="Volume and brightness HUD" on={settings.showHud ?? true} onChange={(v) => set('showHud', v)} />
-          </Row>
-          <Row title="Agent thinking & tick" detail="Closed-notch status and green tick on completion">
-            <Switch
-              label="Agent thinking and tick"
-              on={settings.showAgentActivity ?? true}
-              onChange={(v) => set('showAgentActivity', v)}
-            />
           </Row>
         </Group>
       </>
@@ -842,7 +991,7 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
     general: (
       <>
         <Group>
-          <UpdateRow />
+          <UpdateRow onOpenUpdate={onOpenUpdate} />
           <Row title="Clipdesk" detail="Close Clipdesk from your desktop">
             <button
               type="button"

@@ -3,10 +3,12 @@ import type { Configuration } from 'webpack'
 
 const config = {
   webpack: (defaultConfig: Configuration, env: 'development' | 'production') => {
-    // Add the SMTC worker as a second entry so webpack compiles it to app/smtc-worker.js.
-    // Without this the worker is never compiled and "now playing" silently fails in the build.
+    // Compile the SMTC worker alongside main.js without shipping source maps in prod builds.
     const entry = defaultConfig.entry as Record<string, string>
     entry['smtc-worker'] = path.join(process.cwd(), 'main', 'smtc-worker.ts')
+    if (env === 'production') {
+      defaultConfig.devtool = false
+    }
     return defaultConfig
   },
 }

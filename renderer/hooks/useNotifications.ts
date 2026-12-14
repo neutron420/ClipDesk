@@ -13,6 +13,7 @@ export interface NotificationEntry {
   title?: string
   body?: string
   readAt: number | null
+  pinned?: boolean
 }
 
 export interface KnownNotificationApp {
@@ -128,10 +129,22 @@ export function useNotifications(loadList = false) {
     setEntries((prev) => prev.map((e) => (e.readAt === null ? { ...e, readAt: now } : e)))
   }, [])
 
+  const togglePin = useCallback(async (id: string) => {
+    const next = await window.bridge?.invoke<NotificationSummary>('notifications:toggle-pin', id)
+    if (next) setSummary(next)
+    setEntries((prev) => prev.map((e) => (e.id === id ? { ...e, pinned: !e.pinned } : e)))
+  }, [])
+
+  const deleteEntry = useCallback(async (id: string) => {
+    const next = await window.bridge?.invoke<NotificationSummary>('notifications:delete', id)
+    if (next) setSummary(next)
+    setEntries((prev) => prev.filter((e) => e.id !== id))
+  }, [])
+
   const clearHistory = useCallback(async () => {
     const next = await window.bridge?.invoke<NotificationSummary>('notifications:clear')
     if (next) setSummary(next)
-    setEntries([])
+    setEntries((prev) => prev.filter((e) => Boolean(e.pinned)))
   }, [])
 
   const openPrivacy = useCallback(() => {
@@ -149,6 +162,8 @@ export function useNotifications(loadList = false) {
     setExcluded,
     markRead,
     markAllRead,
+    togglePin,
+    deleteEntry,
     clearHistory,
     openPrivacy,
   }

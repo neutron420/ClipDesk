@@ -2,6 +2,7 @@
 import { ipcMain } from 'electron'
 import {
   clearNotificationHistory,
+  deleteNotification,
   disableNotificationCapture,
   enableNotificationCapture,
   getNotificationList,
@@ -12,6 +13,7 @@ import {
   refreshNotificationStatus,
   setExcludedNotificationApps,
   setNotificationPreviews,
+  togglePinNotification,
 } from '../notifications'
 
 export function registerNotificationsIpc() {
@@ -26,6 +28,12 @@ export function registerNotificationsIpc() {
   )
   ipcMain.handle('notifications:mark-read', (_e, id: unknown) =>
     typeof id === 'string' ? markNotificationRead(id) : getNotificationSummary(),
+  )
+  ipcMain.handle('notifications:toggle-pin', (_e, id: unknown) =>
+    typeof id === 'string' ? togglePinNotification(id) : getNotificationSummary(),
+  )
+  ipcMain.handle('notifications:delete', (_e, id: unknown) =>
+    typeof id === 'string' ? deleteNotification(id) : getNotificationSummary(),
   )
   ipcMain.handle('notifications:mark-all-read', () => markAllNotificationsRead())
   ipcMain.handle('notifications:clear', () => clearNotificationHistory())

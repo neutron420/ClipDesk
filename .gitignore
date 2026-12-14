@@ -9,6 +9,7 @@ next-env.d.ts
 /app
 /dist
 /native/awake/ClipdeskAwake.exe
+/native/agents/ClipdeskAgentHook.exe
 
 # marketing / store assets (local only)
 /reel

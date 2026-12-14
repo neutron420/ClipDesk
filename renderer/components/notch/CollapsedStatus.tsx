@@ -14,7 +14,7 @@ import type { BookmarkToastPayload } from '../../hooks/useBookmarks'
 import type { NotificationSummary } from '../../hooks/useNotifications'
 import { AppBrandIcon } from '../widgets/AppBrandIcon'
 import { DotMatrixClock } from '../widgets/DotMatrixClock'
-import FluidOrb from '../ui/FluidOrb'
+import { AgentMark, accents } from '../widgets/AgentMark'
 import { useNow } from '../../hooks/useNow'
 
 /** Crisp Apple-green completion checkmark badge shown when an agent task completes. */
@@ -179,8 +179,8 @@ const Clock: React.FC = () => {
   const { clock, meridiem } = time12(useNow())
   return (
     <span className="flex items-baseline gap-[3px] whitespace-nowrap font-semibold tabular-nums text-white/75">
-      <span className="text-[10.5px]">{clock}</span>
-      <span className="text-[8px] text-white/45">{meridiem}</span>
+      <span className="text-[10.5px]" suppressHydrationWarning>{clock}</span>
+      <span className="text-[8px] text-white/45" suppressHydrationWarning>{meridiem}</span>
     </span>
   )
 }
@@ -263,9 +263,26 @@ const clock = (ms: number) => {
  * then what is left to do.
  */
 const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, battery, agent, notifications, onOpenNotifications }) => {
-  const showAgent = Boolean(agent)
-  const isPlaying = !showAgent && Boolean(nowPlaying?.isPlaying)
-  const idle = !showAgent && !isPlaying
+  if (agent) return (
+    <div
+      className="flex min-w-0 flex-1 items-center justify-between"
+      title={agent.prompt ? `${agent.label} · ${agent.prompt}` : agent.label}
+    >
+      <AgentMark kind={agent.agent} size={16} />
+      {agent.status === 'completed' ? (
+        <AgentCheckBadge size={15} />
+      ) : agent.status === 'waiting' ? (
+        <span className="grid size-4 shrink-0 place-items-center rounded-full bg-orange-300 text-[10.5px] font-bold text-black">?</span>
+      ) : (
+        <span
+          className="size-[14px] shrink-0 animate-spin rounded-full border-2 border-white/15"
+          style={{ borderTopColor: accents[agent.agent] }}
+        />
+      )}
+    </div>
+  )
+  const isPlaying = Boolean(nowPlaying?.isPlaying)
+  const idle = !isPlaying
 
   return (
     <div className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -281,34 +298,6 @@ const Status: React.FC<CollapsedStatusProps> = ({ nowPlaying, battery, agent, no
             className="overflow-hidden"
           >
             <Clock />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence mode="popLayout">
-        {showAgent && agent && (
-          <motion.div
-            key={`agent-${agent.agent}-${agent.status}`}
-            initial={{ opacity: 0, width: 0 }}
-            animate={{ opacity: 1, width: 'auto' }}
-            exit={{ opacity: 0, width: 0 }}
-            transition={spring}
-            className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap"
-          >
-            {agent.status === 'completed' ? (
-              <>
-                <AgentCheckBadge size={13} />
-                <span className="truncate text-[10.5px] font-semibold text-[#30D158]">{agent.shortLabel}</span>
-                <span className="truncate text-[10px] font-medium text-white/75">Done</span>
-              </>
-            ) : (
-              <>
-                <FluidOrb size={16} multicolor aria-hidden />
-                <span className="truncate text-[10.5px] font-medium text-white/85">
-                  {agent.shortLabel} <span className="text-white/50">is thinking</span>
-                </span>
-              </>
-            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -511,7 +500,7 @@ export const CollapsedStatus: React.FC<CollapsedStatusProps> = (props) => (
       <HudPill key={`hud-${props.hud.kind}`} hud={props.hud} />
     ) : props.moment ? (
       <ConnectedMoment key={`${props.moment.kind}:${props.moment.name}`} moment={props.moment} />
-    ) : props.awake ? (
+    ) : props.awake && !props.agent ? (
       <motion.div key="awake" className="flex min-w-0 flex-1" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
         {props.awake}
       </motion.div>

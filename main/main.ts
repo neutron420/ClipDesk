@@ -17,7 +17,11 @@ import { applyContentProtection, stopSystemIpc } from './ipc/system'
 import { startUpdater } from './updater'
 import { checkAndApplyFullscreenState, isTucked, stopFullscreenWatch } from './fullscreen'
 
-const isProd = process.env.NODE_ENV === 'production'
+const isProd = app.isPackaged || process.env.NODE_ENV === 'production'
+
+if (app.isPackaged && !app.requestSingleInstanceLock()) {
+  app.quit()
+}
 
 const STRIP_HEIGHT = 500
 
@@ -128,6 +132,11 @@ const createNotchWindow = (bounds: Rect) => {
 }
 
 app.whenReady().then(() => {
+  app.on('second-instance', () => {
+    const first = BrowserWindow.getAllWindows().find((w) => !w.isDestroyed())
+    if (first) first.showInactive()
+  })
+
   if (process.platform === 'win32') {
     app.setAppUserModelId('com.neutron420.clipdesk')
   }

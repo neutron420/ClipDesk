@@ -1,527 +1,320 @@
-/**
- * Live coding-agent activity monitor for Codex, Claude Code, and Antigravity.
- *
- * Reads only the newest session transcript tails from each tool's local logs
- * (~/.codex/sessions, ~/.claude/projects, ~/.gemini/antigravity/brain) whenever
- * file metadata changes, so idle polling stays near-zero overhead.
- */
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { execFile, spawn } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { readStore } from '../store'
+import { agents, configureAgent, connections, decide, disconnect, installed, messages, questions, startBridge, stopBridge } from '../agentBridge'
+import { appendLines, newSession, type AgentActivity, type AgentKind, type AgentSnapshot, type Session } from '../agentSessions'
+import { USER32 } from './media'
 
-export type AgentKind = 'antigravity' | 'codex' | 'claude'
-export type AgentStatus = 'working' | 'completed'
-
-export interface AgentAction {
-  verb: string
-  target: string
+const enabled = () => readStore().settings.showAgentActivity !== false
+const ask = () => {
+  const { askAgents, hiddenViews } = readStore().settings
+  return enabled() && askAgents === true && !(Array.isArray(hiddenViews) && hiddenViews.includes('agents'))
 }
-
-export interface AgentActivity {
-  id: string
-  agent: AgentKind
-  label: string
-  shortLabel: string
-  status: AgentStatus
-  headline: string
-  actions: AgentAction[]
-  updatedAt: number
-}
-
-interface ParsedTurn {
-  id: string
-  agent: AgentKind
-  label: string
-  shortLabel: string
-  status: AgentStatus
-  headline: string
-  actions: AgentAction[]
-  updatedAt: number
-}
-
-const POLL_MS = 1000
-const TAIL_BYTES = 48 * 1024
-const RECENT_FILE_MS = 10 * 60_000
-const STALE_WORKING_MS = 90_000
-const COMPLETED_HOLD_MS = 8_000
-const FRESH_COMPLETE_MS = 10_000
-
-let timer: ReturnType<typeof setInterval> | null = null
-let current: AgentActivity | null = null
+const recent = 3 * 86400000
+const maxRead = 32 * 1024 * 1024
+const cache = new Map<string, { file: string; offset: number; size: number; mtime: number }>()
+const sessions = new Map<string, Session>()
+const resuming = new Set<string>()
+let snapshot: AgentSnapshot = { sessions: [], installed: [] }
+let serialized = ''
+let timer: NodeJS.Timeout | undefined
 let scanning = false
+let lastScan = 0
+const executables: Partial<Record<AgentKind, string>> = {}
 
-const fileCache = new Map<string, { mtimeMs: number; size: number; parsed: ParsedTurn | null }>()
-const seenWorking = new Set<string>()
-const completedUntil = new Map<string, number>()
-
-const compactPath = (raw: unknown): string => {
-  if (typeof raw !== 'string' || !raw.trim()) return ''
-  const parts = raw.trim().replace(/\\/g, '/').split('/').filter(Boolean)
-  return parts.length >= 2 ? `${parts[parts.length - 2]}/${parts[parts.length - 1]}` : (parts[0] ?? raw.trim())
+function findCli(name: string) {
+  const dirs = [path.join(os.homedir(), '.local', 'bin'), ...(process.env.PATH || '').split(path.delimiter)]
+  return dirs.filter(d => /^[A-Z]:[\\/]/i.test(d) && path.resolve(d) !== process.cwd())
+    .map(d => path.join(d, name)).find(p => fs.existsSync(p))
 }
 
-const compactCmd = (raw: unknown): string => {
-  if (typeof raw !== 'string') return ''
-  const oneLine = raw.replace(/\s+/g, ' ').trim().replace(/^["']+|["']+$/g, '')
-  return oneLine.length > 32 ? `${oneLine.slice(0, 31)}…` : oneLine
+async function entries(dir: string) {
+  return fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])
 }
 
-const dedupeActions = (actions: AgentAction[], limit = 2): AgentAction[] => {
-  const out: AgentAction[] = []
-  for (let i = actions.length - 1; i >= 0 && out.length < limit; i--) {
-    const a = actions[i]
-    if (!a.verb || !a.target) continue
-    if (out.some((x) => x.verb === a.verb && x.target === a.target)) continue
-    out.unshift(a)
+interface Source { kind: AgentKind; sid: string; file: string; mtime: number; size: number }
+
+async function discover() {
+  const home = os.homedir()
+  const found: Source[] = []
+  async function add(kind: AgentKind, sid: string, file: string) {
+    if (!/^[\w-]{1,128}$/.test(sid)) return
+    const stat = await fs.promises.lstat(file).catch(() => null)
+    if (stat?.isFile() && stat.mtimeMs >= Date.now() - recent) found.push({ kind, sid, file, mtime: stat.mtimeMs, size: stat.size })
   }
-  return out
+  // Resumed sessions can live under an older creation date.
+  async function logs(kind: AgentKind, dir: string, depth: number): Promise<void> {
+    const list = await entries(dir)
+    await Promise.all(list.map(async e => {
+      const file = path.join(dir, e.name)
+      if (depth && e.isDirectory()) await logs(kind, file, depth - 1)
+      if (!depth && e.isFile()) {
+        const id = kind === 'codex' ? e.name.match(/([a-f0-9]{8}-[a-f0-9-]{27})\.jsonl$/i)?.[1]
+          : e.name.match(/^([\w-]+)\.jsonl$/)?.[1]
+        if (id) await add(kind, id, file)
+      }
+    }))
+  }
+  await Promise.all([
+    logs('codex', path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'), 3),
+    logs('claude', path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'), 1),
+    ...['antigravity', 'antigravity-cli', 'antigravity-ide'].map(async source => {
+      const root = path.join(home, '.gemini', source, 'brain')
+      await Promise.all((await entries(root)).filter(d => d.isDirectory()).map(d =>
+        add('antigravity', d.name, path.join(root, d.name, '.system_generated', 'logs', 'transcript.jsonl'))))
+    }),
+  ])
+  found.sort((a, b) => b.mtime - a.mtime)
+  const unique = new Map<string, Source>()
+  for (const f of found) {
+    const key = f.kind + ':' + f.sid
+    if (!unique.has(key) && (unique.size < 16 || messages.has(key))) unique.set(key, f)
+  }
+  return unique
 }
 
-const mapToolAction = (name: string, args: Record<string, any>): AgentAction | null => {
-  const lower = name.toLowerCase()
-  const fileArg =
-    args.Path ?? args.path ?? args.file_path ?? args.target_file ?? args.TargetFile ?? args.file ?? args.filepath
-
-  if (/read|view|open/.test(lower) && fileArg) {
-    return { verb: 'Reading', target: compactPath(fileArg) }
-  }
-  if (/edit|replace|multi_edit|patch/.test(lower) && fileArg) {
-    return { verb: 'Editing', target: compactPath(fileArg) }
-  }
-  if (/write|create/.test(lower) && fileArg) {
-    return { verb: 'Writing', target: compactPath(fileArg) }
-  }
-  if (/apply_patch/.test(lower)) {
-    const patchText = String(args.patch ?? args.input ?? '')
-    const m = patchText.match(/\*\*\*\s+(?:Update|Add|Delete)\s+File:\s+(.+)/)
-    return { verb: 'Editing', target: m ? compactPath(m[1]) : 'files' }
-  }
-  if (/run_command|bash|exec_command|shell/.test(lower)) {
-    const summary = args.toolSummary ?? args.Description ?? args.description
-    const cmd = args.CommandLine ?? args.command ?? args.cmd
-    const label = compactCmd(summary || cmd || 'command')
-    return label ? { verb: 'Running', target: label } : null
-  }
-  if (lower === 'exec' && typeof args.rawInput === 'string') {
-    if (args.rawInput.includes('web__run')) return { verb: 'Searching', target: 'web' }
-    return { verb: 'Running', target: compactCmd(args.rawInput) }
-  }
-  if (/grep|glob|find|search|web/.test(lower)) {
-    const target = args.query ?? args.Query ?? args.pattern ?? args.Pattern ?? args.SearchPath ?? 'codebase'
-    return { verb: 'Searching', target: compactCmd(String(target)) }
-  }
-  if (/subagent|task|agent/.test(lower)) {
-    const role = args.Role ?? args.description ?? 'subagent'
-    return { verb: 'Delegating', target: compactCmd(String(role)) }
-  }
-  return null
-}
-
-async function readTailLines(filePath: string, size: number): Promise<string[]> {
-  const start = Math.max(0, size - TAIL_BYTES)
-  const len = size - start
-  if (len <= 0) return []
-  const fh = await fs.promises.open(filePath, 'r')
+async function update(id: string, src: Source) {
+  const { file, mtime, size, kind, sid } = src
+  const prev = cache.get(id)
+  if (prev?.file === file && prev.size === size && prev.mtime === mtime) return
+  const resume = prev?.file === file && size > prev.size && size - prev.offset <= maxRead
+  const from = resume ? prev.offset : Math.max(0, size - maxRead)
+  const handle = await fs.promises.open(file, 'r')
   try {
-    const buf = Buffer.allocUnsafe(len)
-    const { bytesRead } = await fh.read(buf, 0, len, start)
-    const text = buf.subarray(0, bytesRead).toString('utf8')
-    const lines = text.split(/\r?\n/)
-    if (start > 0) lines.shift()
-    return lines.filter((l) => l.trim().length > 0)
-  } finally {
-    await fh.close()
-  }
+    const data = Buffer.alloc(size - from)
+    const { bytesRead } = await handle.read(data, 0, data.length, from)
+    if (bytesRead !== data.length || !timer || !enabled()) return
+    let end = data.lastIndexOf(10) + 1
+    if (end < data.length) {
+      // Some writers flush the final record before its newline.
+      try { JSON.parse(data.toString('utf8', end)); end = data.length } catch { /* retry incomplete record */ }
+    }
+    const old = sessions.get(id)
+    const s = resume && old ? old : newSession(kind, sid, mtime)
+    if (!resume && old) s.cwd = old.cwd
+    // Skip large attachments, command output and old turns before parsing JSON.
+    const records: string[] = []
+    let cursor = !resume && from ? data.indexOf(10) + 1 : 0
+    while (cursor < end) {
+      const newline = data.indexOf(10, cursor)
+      const next = newline < 0 ? end : newline
+      const head = data.toString('utf8', cursor, Math.min(next, cursor + 240))
+      if (kind === 'codex' && /"type":\s*"task_started"/.test(head)) {
+        if (records.length && records[0].includes('"session_meta"')) records.length = 1
+        else records.length = 0
+      }
+      if (next - cursor < 1048576 || /"type":\s*"(UserMessage|user_message|USER_INPUT|user)"/.test(head)) {
+        records.push(data.toString('utf8', cursor, next))
+      }
+      cursor = next + 1
+    }
+    appendLines(s, records, mtime)
+    if (!s.cwd) s.cwd = connections.get(id) || ''
+    s.project = path.basename(s.cwd)
+    sessions.set(id, s)
+    cache.set(id, { file, size, mtime, offset: from + end })
+  } finally { await handle.close() }
 }
 
-export function parseCodexLines(lines: string[], fileKey: string, mtimeMs: number): ParsedTurn | null {
-  let lastStartIdx = -1
-  let lastEndIdx = -1
-  let turnId = ''
-  const entries: any[] = []
-
-  for (let i = 0; i < lines.length; i++) {
-    try {
-      const obj = JSON.parse(lines[i])
-      entries.push(obj)
-      if (obj.type === 'event_msg' && obj.payload?.type === 'task_started') {
-        lastStartIdx = i
-        turnId = String(obj.payload.turn_id ?? i)
-      } else if (
-        obj.type === 'event_msg' &&
-        (obj.payload?.type === 'task_complete' || obj.payload?.type === 'turn_aborted')
-      ) {
-        lastEndIdx = i
-        turnId = String(obj.payload.turn_id ?? turnId ?? i)
-      }
-    } catch {}
-  }
-
-  if (entries.length === 0) return null
-
-  const startSlice = lastEndIdx > lastStartIdx ? Math.max(0, lastStartIdx) : Math.max(0, lastStartIdx)
-  const actions: AgentAction[] = []
-  let hasActivityAfterEnd = false
-
-  for (let i = startSlice; i < entries.length; i++) {
-    const obj = entries[i]
-    if (i > lastEndIdx && obj.type === 'response_item') {
-      if (obj.payload?.type === 'reasoning' || obj.payload?.type === 'function_call' || obj.payload?.type === 'custom_tool_call') {
-        hasActivityAfterEnd = true
-      }
-    }
-    if (obj.type === 'response_item' && (obj.payload?.type === 'function_call' || obj.payload?.type === 'custom_tool_call')) {
-      let args: Record<string, any> = {}
-      if (typeof obj.payload.arguments === 'string') {
-        try {
-          args = JSON.parse(obj.payload.arguments)
-        } catch {}
-      } else if (typeof obj.payload.input === 'string') {
-        args = { rawInput: obj.payload.input }
-      }
-      const action = mapToolAction(String(obj.payload.name ?? ''), args)
-      if (action) actions.push(action)
-    }
-  }
-
-  const completed = lastEndIdx >= 0 && lastEndIdx >= lastStartIdx && !hasActivityAfterEnd
-  const id = `codex:${path.basename(fileKey)}:${turnId || entries.length}`
-  if (!completed && lastStartIdx < 0 && !hasActivityAfterEnd) return null
-
-  const deduped = dedupeActions(actions)
-  return {
-    id,
-    agent: 'codex',
-    label: 'Codex',
-    shortLabel: 'Codex',
-    status: completed ? 'completed' : 'working',
-    headline: completed ? 'Task complete' : deduped.length ? 'Working...' : 'Thinking...',
-    actions: deduped,
-    updatedAt: mtimeMs,
-  }
-}
-
-export function parseClaudeLines(lines: string[], fileKey: string, mtimeMs: number): ParsedTurn | null {
-  let lastTurnStartIdx = -1
-  let lastEndIdx = -1
-  let turnId = ''
-  const entries: any[] = []
-
-  for (let i = 0; i < lines.length; i++) {
-    try {
-      const obj = JSON.parse(lines[i])
-      entries.push(obj)
-      const isUserPrompt =
-        obj.type === 'user' &&
-        !obj.isMeta &&
-        !obj.toolUseResult &&
-        !(Array.isArray(obj.message?.content) && obj.message.content.every((c: any) => c?.type === 'tool_result'))
-      if (isUserPrompt) {
-        lastTurnStartIdx = i
-        turnId = String(obj.promptId ?? obj.uuid ?? i)
-      } else if (
-        (obj.type === 'system' && obj.subtype === 'turn_duration') ||
-        (obj.type === 'assistant' && obj.message?.stop_reason === 'end_turn')
-      ) {
-        lastEndIdx = i
-      }
-    } catch {}
-  }
-
-  if (entries.length === 0) return null
-  const sliceFrom = Math.max(0, lastTurnStartIdx)
-  const actions: AgentAction[] = []
-  let activeAfterEnd = false
-
-  for (let i = sliceFrom; i < entries.length; i++) {
-    const obj = entries[i]
-    if (obj.type === 'assistant' && Array.isArray(obj.message?.content)) {
-      if (i > lastEndIdx) activeAfterEnd = true
-      for (const block of obj.message.content) {
-        if (block?.type === 'tool_use') {
-          const action = mapToolAction(String(block.name ?? ''), block.input ?? {})
-          if (action) actions.push(action)
-        }
-      }
-    } else if (i > lastEndIdx && obj.type === 'user') {
-      activeAfterEnd = true
-    }
-  }
-
-  const completed = lastEndIdx >= 0 && lastEndIdx >= lastTurnStartIdx && !activeAfterEnd
-  if (!completed && !activeAfterEnd && lastTurnStartIdx < 0) return null
-
-  const deduped = dedupeActions(actions)
-  return {
-    id: `claude:${path.basename(fileKey)}:${turnId || entries.length}`,
-    agent: 'claude',
-    label: 'Claude Code',
-    shortLabel: 'Claude',
-    status: completed ? 'completed' : 'working',
-    headline: completed ? 'Task complete' : deduped.length ? 'Working...' : 'Thinking...',
-    actions: deduped,
-    updatedAt: mtimeMs,
-  }
-}
-
-export function parseAntigravityLines(lines: string[], fileKey: string, mtimeMs: number): ParsedTurn | null {
-  let lastUserIdx = -1
-  let turnKey = ''
-  const entries: any[] = []
-
-  for (let i = 0; i < lines.length; i++) {
-    try {
-      const obj = JSON.parse(lines[i])
-      entries.push(obj)
-      if (obj.type === 'USER_INPUT') {
-        lastUserIdx = i
-        turnKey = String(obj.step_index ?? i)
-      }
-    } catch {}
-  }
-
-  if (entries.length === 0) return null
-  const start = Math.max(0, lastUserIdx)
-  const actions: AgentAction[] = []
-  let running = false
-
-  for (let i = start; i < entries.length; i++) {
-    const obj = entries[i]
-    if (obj.status === 'RUNNING') running = true
-    if (Array.isArray(obj.tool_calls)) {
-      for (const tc of obj.tool_calls) {
-        const name = String(tc?.name ?? '')
-        if (name === 'update_steps' || name === 'update_focus') continue
-        const action = mapToolAction(name, tc?.args ?? {})
-        if (action) actions.push(action)
-      }
-    }
-  }
-
-  const last = entries[entries.length - 1]
-  const lastIsFinalAnswer =
-    last?.source === 'MODEL' &&
-    last?.type === 'PLANNER_RESPONSE' &&
-    last?.status === 'DONE' &&
-    !(Array.isArray(last?.tool_calls) && last.tool_calls.length > 0) &&
-    typeof last?.content === 'string' &&
-    last.content.trim().length > 0
-
-  const completed = lastIsFinalAnswer && !running
-  const deduped = dedupeActions(actions)
-
-  return {
-    id: `antigravity:${fileKey}:${turnKey || 'turn'}`,
-    agent: 'antigravity',
-    label: 'Antigravity',
-    shortLabel: 'Antigravity',
-    status: completed ? 'completed' : 'working',
-    headline: completed ? 'Task complete' : deduped.length ? 'Working...' : 'Thinking...',
-    actions: deduped,
-    updatedAt: mtimeMs,
-  }
-}
-
-async function readCachedTurn(
-  filePath: string,
-  parser: (lines: string[], fileKey: string, mtimeMs: number) => ParsedTurn | null,
-  fileKey = filePath,
-): Promise<ParsedTurn | null> {
-  try {
-    const st = await fs.promises.stat(filePath)
-    if (Date.now() - st.mtimeMs > RECENT_FILE_MS) return null
-    const cached = fileCache.get(filePath)
-    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
-      return cached.parsed
-    }
-    const lines = await readTailLines(filePath, st.size)
-    const parsed = parser(lines, fileKey, st.mtimeMs)
-    fileCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, parsed })
-    return parsed
-  } catch {
-    return null
-  }
-}
-
-async function newestCodexFile(home: string): Promise<string | null> {
-  const root = path.join(home, '.codex', 'sessions')
-  let bestPath: string | null = null
-  let bestMtime = 0
+function publish() {
   const now = Date.now()
-
-  for (const offsetDays of [0, 1]) {
-    const d = new Date(now - offsetDays * 86_400_000)
-    const dir = path.join(
-      root,
-      String(d.getFullYear()),
-      String(d.getMonth() + 1).padStart(2, '0'),
-      String(d.getDate()).padStart(2, '0'),
-    )
-    try {
-      const files = await fs.promises.readdir(dir)
-      for (const name of files) {
-        if (!name.endsWith('.jsonl')) continue
-        const full = path.join(dir, name)
-        const st = await fs.promises.stat(full)
-        if (st.mtimeMs > bestMtime && now - st.mtimeMs <= RECENT_FILE_MS) {
-          bestMtime = st.mtimeMs
-          bestPath = full
-        }
-      }
-    } catch {}
+  const visible: AgentActivity[] = []
+  if (enabled()) for (const [id, session] of sessions) {
+    const { sessionId, cwd, turnId, ...item } = session
+    const q = [...questions.values()].find(q => q.session.id === id)
+    if (q) {
+      item.status = 'waiting'
+      item.question = q.question
+    } else if (item.status === 'working' && now - item.updatedAt > 600000) item.status = 'stopped'
+    const queued = messages.get(id)
+    if (queued) {
+      if (queued.expires <= now || queued.turnId !== turnId) {
+        messages.delete(id)
+        session.notice = item.notice = 'Message expired before delivery. Open the agent to retry.'
+      } else item.pending = queued.text
+    }
+    item.connected = connections.has(id)
+    const compatible = item.agent === 'claude' || (item.agent === 'antigravity' &&
+      cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep))
+    item.canResume = Boolean(snapshot.installed.includes(item.agent) && compatible && executables[item.agent] &&
+      cwd && /^[\da-f-]{36}$/i.test(sessionId) && item.status === 'completed')
+    if (resuming.has(id) && !q) { item.status = 'working'; item.canResume = false }
+    if (q || item.prompt || item.actions.length || item.answer || item.pending) visible.push(item)
   }
-  return bestPath
+  const rank = { waiting: 0, working: 1, completed: 2, stopped: 2 }
+  visible.sort((a,b) => rank[a.status] - rank[b.status] || b.updatedAt - a.updatedAt)
+  const next = { ...snapshot, sessions: visible }
+  const json = JSON.stringify(next)
+  if (json === serialized) return
+  serialized = json
+  snapshot = next
+  for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('agent:sessions', next)
 }
 
-async function newestClaudeFile(home: string): Promise<string | null> {
-  const root = path.join(home, '.claude', 'projects')
-  let bestPath: string | null = null
-  let bestMtime = 0
-  const now = Date.now()
-  try {
-    const projects = await fs.promises.readdir(root, { withFileTypes: true })
-    for (const proj of projects) {
-      if (!proj.isDirectory()) continue
-      const pdir = path.join(root, proj.name)
-      const pst = await fs.promises.stat(pdir)
-      if (now - pst.mtimeMs > RECENT_FILE_MS * 3) continue
-      const files = await fs.promises.readdir(pdir)
-      for (const name of files) {
-        if (!name.endsWith('.jsonl')) continue
-        const full = path.join(pdir, name)
-        const st = await fs.promises.stat(full)
-        if (st.mtimeMs > bestMtime && now - st.mtimeMs <= RECENT_FILE_MS) {
-          bestMtime = st.mtimeMs
-          bestPath = full
-        }
-      }
-    }
-  } catch {}
-  return bestPath
-}
-
-async function newestAntigravityFile(home: string): Promise<{ filePath: string; convId: string } | null> {
-  const root = path.join(home, '.gemini', 'antigravity', 'brain')
-  let best: { filePath: string; convId: string } | null = null
-  let bestMtime = 0
-  const now = Date.now()
-  try {
-    const dirs = await fs.promises.readdir(root, { withFileTypes: true })
-    for (const dir of dirs) {
-      if (!dir.isDirectory()) continue
-      const transcript = path.join(root, dir.name, '.system_generated', 'logs', 'transcript.jsonl')
-      try {
-        const st = await fs.promises.stat(transcript)
-        if (st.mtimeMs > bestMtime && now - st.mtimeMs <= RECENT_FILE_MS) {
-          bestMtime = st.mtimeMs
-          best = { filePath: transcript, convId: dir.name }
-        }
-      } catch {}
-    }
-  } catch {}
-  return best
-}
-
-function resolveLifecycle(candidates: ParsedTurn[]): AgentActivity | null {
-  const now = Date.now()
-  const liveWorking: AgentActivity[] = []
-  const liveCompleted: AgentActivity[] = []
-
-  for (const c of candidates) {
-    if (c.status === 'working') {
-      if (now - c.updatedAt <= STALE_WORKING_MS) {
-        seenWorking.add(c.id)
-        completedUntil.delete(c.id)
-        liveWorking.push(c)
-      }
-      continue
-    }
-
-    // Completed: trigger celebratory green-check hold once when transitioning or freshly finished.
-    let expires = completedUntil.get(c.id)
-    if (expires === undefined) {
-      const wasActive = seenWorking.has(c.id)
-      const isBrandNew = now - c.updatedAt <= FRESH_COMPLETE_MS
-      if (wasActive || isBrandNew) {
-        expires = now + COMPLETED_HOLD_MS
-        completedUntil.set(c.id, expires)
-      } else {
-        completedUntil.set(c.id, 0)
-        expires = 0
-      }
-    }
-    if (expires > now) {
-      liveCompleted.push(c)
-    }
-  }
-
-  completedUntil.forEach((exp, id) => {
-    if (exp > 0 && exp <= now && now - exp > 60_000) {
-      completedUntil.delete(id)
-      seenWorking.delete(id)
-    }
-  })
-
-  liveWorking.sort((a, b) => b.updatedAt - a.updatedAt)
-  liveCompleted.sort((a, b) => b.updatedAt - a.updatedAt)
-
-  const latestCompleted = liveCompleted[0] ?? null
-  const latestWorking = liveWorking[0] ?? null
-
-  if (latestCompleted && (!latestWorking || latestCompleted.updatedAt >= latestWorking.updatedAt - 1000)) {
-    return latestCompleted
-  }
-  return latestWorking
-}
-
-async function pollOnce() {
-  if (scanning) return
+async function poll() {
+  if (scanning || !timer) return
   scanning = true
   try {
-    const home = os.homedir()
-    const [codexFile, claudeFile, agy] = await Promise.all([
-      newestCodexFile(home),
-      newestClaudeFile(home),
-      newestAntigravityFile(home),
-    ])
-
-    const parsed = await Promise.all([
-      codexFile ? readCachedTurn(codexFile, parseCodexLines) : Promise.resolve(null),
-      claudeFile ? readCachedTurn(claudeFile, parseClaudeLines) : Promise.resolve(null),
-      agy ? readCachedTurn(agy.filePath, parseAntigravityLines, agy.convId) : Promise.resolve(null),
-    ])
-
-    const next = resolveLifecycle(parsed.filter((x): x is ParsedTurn => Boolean(x)))
-    if (JSON.stringify(next) !== JSON.stringify(current)) {
-      current = next
-      for (const win of BrowserWindow.getAllWindows()) {
-        win.webContents.send('agent:activity', current)
+    if (!ask()) for (const q of questions.values()) q.reply()
+    if (!enabled()) {
+      unwatchLogs()
+      for (const kind of agents) disconnect(kind)
+      cache.clear()
+      sessions.clear()
+      lastScan = 0
+    } else if (Date.now() - lastScan > 30000) {
+      watchLogs()
+      const sources = await discover()
+      lastScan = Date.now()
+      if (!timer) return
+      for (const [id, s] of sessions) {
+        if (sources.has(id) || messages.has(id) || resuming.has(id) || [...questions.values()].some(q => q.session.id === id)) continue
+        if (!cache.has(id) && Date.now() - s.updatedAt < 60000) continue
+        cache.delete(id)
+        connections.delete(id)
+        sessions.delete(id)
       }
+      for (const [id, src] of sources) await update(id, src).catch(() => {})
+    } else {
+      await Promise.allSettled([...cache].map(async ([id, entry]) => {
+        const s = sessions.get(id)
+        if (!s) return
+        const stat = await fs.promises.stat(entry.file)
+        await update(id, { kind: s.agent, sid: s.sessionId, file: entry.file, size: stat.size, mtime: stat.mtimeMs })
+      }))
     }
-  } finally {
-    scanning = false
+    publish()
+  } catch (error) {
+    console.warn('[Agents] Log scan failed', (error as NodeJS.ErrnoException).code)
+  } finally { scanning = false }
+}
+
+const watchers = new Map<string, fs.FSWatcher>()
+function watchLogs() {
+  if (!enabled()) return
+  const home = os.homedir()
+  for (const root of [
+    path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'),
+    path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'),
+    ...['antigravity', 'antigravity-cli', 'antigravity-ide'].map(folder => path.join(home, '.gemini', folder, 'brain')),
+  ]) {
+    if (watchers.has(root)) continue
+    try {
+      const watcher = fs.watch(root, { recursive: true }, (_, name) => {
+        if (!name?.endsWith('.jsonl')) return
+        const file = path.join(root, name)
+        if (![...cache.values()].some(c => c.file === file)) lastScan = 0
+      })
+      watcher.on('error', () => { watcher.close(); watchers.delete(root) })
+      watchers.set(root, watcher)
+    } catch { /* Not installed yet. Periodic discovery remains available. */ }
   }
+}
+
+function unwatchLogs() {
+  for (const watcher of watchers.values()) watcher.close()
+  watchers.clear()
+}
+
+// Pass titles as data, never as part of a PowerShell command.
+function openWindow(s: Session) {
+  const script = USER32 + [
+    '$name = $env:CLIP_AGENT',
+    '$project = $env:CLIP_PROJECT',
+    '$wins = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -eq $name -or $_.ProcessName -in "Code","Cursor","WindowsTerminal","powershell","pwsh","cmd","wezterm-gui","alacritty","conhost") }',
+    '$p = $wins | Where-Object { $project -and $_.MainWindowTitle -match [regex]::Escape($project) } | Select-Object -First 1',
+    'if (!$p) { $p = $wins | Where-Object { $_.ProcessName -eq $name -or $_.MainWindowTitle -match [regex]::Escape($name) } | Select-Object -First 1 }',
+    'if (!$p) { exit 1 }',
+    '[void][W]::ShowWindow($p.MainWindowHandle, 9)',
+    'if (![W]::SetForegroundWindow($p.MainWindowHandle)) { exit 1 }',
+  ].join('\n')
+  return new Promise<void>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
+    { windowsHide: true, timeout: 7000, env: { ...process.env, CLIP_AGENT: s.agent, CLIP_PROJECT: s.project || '' } },
+    error => error ? reject(new Error('Could not focus a matching agent window.')) : resolve()))
+}
+
+function resumeCli(s: Session, text: string) {
+  const cli = executables[s.agent]
+  if (!cli || !/^[A-Z]:[\\/]/i.test(s.cwd) || !fs.existsSync(s.cwd)) throw new Error('Open ' + s.label + ' to reply.')
+  const args = s.agent === 'claude' ? ['--resume', s.sessionId, '-p']
+    : ['--conversation', s.sessionId, '--disable-slash-commands', '--print']
+  const child = spawn(cli, args, {
+    cwd: s.cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
+  })
+  resuming.add(s.id)
+  const finish = (failed: boolean) => {
+    if (!resuming.delete(s.id)) return
+    if (failed) s.notice = 'Could not resume. Continue in ' + s.label + '.'
+    publish()
+  }
+  child.on('error', () => finish(true))
+  child.on('close', code => finish(code !== 0))
+  child.stdin.on('error', () => finish(true))
+  child.stdin.end(text)
 }
 
 export function registerAgentActivityIpc() {
-  ipcMain.handle('agent:get', async () => {
-    await pollOnce()
-    return current
+  snapshot.installed = agents.filter(installed)
+  executables.claude = findCli('claude.exe')
+  executables.antigravity = findCli('agy.exe')
+  startBridge((kind, sid, cwd) => {
+    if (!enabled() || !snapshot.installed.includes(kind)) return
+    const s = sessions.get(kind + ':' + sid) ?? newSession(kind, sid, Date.now())
+    if (cwd) { s.cwd = cwd; s.project = path.basename(cwd) }
+    sessions.set(s.id, s)
+    if (!cache.has(s.id)) lastScan = 0
+    return s
+  }, ask, publish)
+  ipcMain.handle('agent:get', () => snapshot)
+  ipcMain.handle('agent:configure', (_, kind: AgentKind, on: boolean) => {
+    configureAgent(kind, on)
+    if (!on) disconnect(kind)
+    snapshot.installed = agents.filter(installed)
+    publish()
+    return snapshot.installed
   })
-
-  if (!timer) {
-    timer = setInterval(() => void pollOnce(), POLL_MS)
-    void pollOnce()
-  }
+  ipcMain.handle('agent:decide', async (_, id: string, choice: string) => {
+    if (!ask()) throw new Error('Notch approvals are disabled.')
+    if (choice === 'always') {
+      const q = questions.get(id)
+      if (!q?.question.rule) throw new Error('This rule is unavailable.')
+      const result = await dialog.showMessageBox({
+        type: 'question', buttons: ['Cancel', 'Always allow'], defaultId: 0, cancelId: 0,
+        message: 'Allow this Claude Code rule for this project?',
+        detail: q.session.cwd + '\n\n' + q.question.rule,
+      })
+      if (result.response !== 1) return
+    }
+    decide(id, choice)
+  })
+  ipcMain.handle('agent:action', (_, id: string, action: string, text?: string, startedAt?: number) => {
+    const s = sessions.get(id)
+    const item = snapshot.sessions.find(x => x.id === id)
+    if (!enabled() || !s || !item) throw new Error('Session unavailable.')
+    if (action === 'open') return openWindow(s)
+    if (action === 'cancel') { messages.delete(id); publish(); return }
+    if (action !== 'send' || typeof text !== 'string' || !text.trim() || text.length > 8000) throw new Error('Invalid message.')
+    if (s.startedAt !== startedAt || messages.has(id) || resuming.has(id)) throw new Error('Session changed. Check your message.')
+    s.notice = undefined
+    if (item.status === 'working' && connections.has(id)) {
+      messages.set(id, { text: text.trim(), expires: Date.now() + 1800000, turnId: s.turnId })
+    } else if (item.canResume) resumeCli(s, text.trim())
+    else throw new Error('Continue in the agent window.')
+    publish()
+    return undefined
+  })
+  timer = setInterval(() => void poll(), 1000)
+  void poll()
 }
 
 export function stopAgentActivityIpc() {
-  if (timer) {
-    clearInterval(timer)
-    timer = null
-  }
-  fileCache.clear()
-  seenWorking.clear()
-  completedUntil.clear()
+  clearInterval(timer)
+  unwatchLogs()
+  timer = undefined
+  stopBridge()
+  cache.clear()
+  sessions.clear()
 }

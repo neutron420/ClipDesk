@@ -13,7 +13,12 @@
   "scripts": {
     "dev": "npm run clean:port && node scripts/build-notif-helper.cjs && node scripts/patch-nextron.cjs && nextron --startup-delay 20000",
     "dev:norestart": "node scripts/build-notif-helper.cjs && node scripts/patch-nextron.cjs && set NEXTRON_NO_RESTART=1 && nextron --startup-delay 20000",
-    "build": "node scripts/build-notif-helper.cjs && nextron build",
+    "build": "node scripts/build-notif-helper.cjs && nextron build --win --x64 --publish never",
+    "build:store": "node scripts/build-notif-helper.cjs && nextron build --no-pack && electron-builder --win appx --x64 --publish never",
+    "release": "node scripts/release.cjs",
+    "test": "node --test tests/*.test.mjs",
+    "test:agents": "node scripts/test-agents.mjs",
+    "test:e2e": "node --test tests/e2e-notch.mjs",
     "clean:port": "npx --yes kill-port 8888",
     "postinstall": "electron-builder install-app-deps"
   },

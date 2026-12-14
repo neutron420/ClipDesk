@@ -4,12 +4,20 @@ copyright: Copyright © 2026 Ritesh Kumar Singh
 directories:
   output: dist
   buildResources: resources
+asar: true
+asarUnpack:
+  - "**/*.node"
 files:
   - from: .
     filter:
       - package.json
       - app
+      - "!app/**/*.map"
+      - "!app/**/*.ts"
+      - "!**/node_modules/*/{README.md,README,readme.md,CHANGELOG.md,CHANGELOG,test,tests,__tests__,docs,example,examples,*.d.ts}"
 extraResources:
+  - from: native/agents/ClipdeskAgentHook.exe
+    to: agents/ClipdeskAgentHook.exe
   - from: native/awake/ClipdeskAwake.exe
     to: awake/ClipdeskAwake.exe
   - from: native/notifications/ClipdeskNotifications.exe
@@ -21,23 +29,26 @@ publish:
   provider: github
   owner: neutron420
   repo: clipdesk
-  # Your releases are tagged 0.2.0, not v0.2.0; keep new ones the same.
+  # Releases are tagged 1.0.6, not v1.0.6; keep new tags matching package.json.
   vPrefixedTagName: false
 win:
-  # nsis: the GitHub download (self-updating). appx: the Microsoft Store
-  # package, uploaded to Partner Center, where Microsoft signs it.
   target:
     - nsis
-    - appx
   icon: resources/icon.ico
 nsis:
   oneClick: false
+  perMachine: false
+  selectPerMachineByDefault: false
   allowToChangeInstallationDirectory: true
-  # Shown before installing; the user must accept it to continue.
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Clipdesk
+  runAfterFinish: true
+  deleteAppDataOnUninstall: false
   license: resources/license.txt
-# The Store package. Identity values from Partner Center →
-# your app → Product management → Product identity, copied exactly.
-# Tile images are in resources/appx (made by scripts/make-icon.cjs).
+  artifactName: ${productName}-Setup-${version}.${ext}
+# Microsoft Store package (built separately with `npm run build:store` -> `--win appx`),
+# uploaded to Partner Center where Microsoft signs it.
 appx:
   identityName: neutron420.Clipdesk
   publisher: CN=Ritesh Kumar Singh
@@ -47,7 +58,5 @@ appx:
   backgroundColor: "#111113"
   languages:
     - en-US
-  # Declares a Windows startup task: Store apps cannot register themselves
-  # the way the installer does. Users switch it in Settings → Apps → Startup.
   addAutoLaunchExtension: true
   customManifestPath: resources/appx/appxmanifest.xml

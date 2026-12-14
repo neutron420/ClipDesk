@@ -26,6 +26,7 @@ export interface NotificationEntry {
   title?: string
   body?: string
   readAt: number | null
+  pinned?: boolean
 }
 
 export interface KnownNotificationApp {
@@ -131,8 +132,8 @@ const updateNotifSettings = (patch: {
 export function pruneHistory(data: HistoryDisk, now = Date.now()): HistoryDisk {
   const cutoff = now - RETENTION_MS
   const fresh = data.entries
-    .filter((e) => (e.capturedAt || e.createdAt || 0) >= cutoff)
-    .sort((a, b) => (b.createdAt || b.capturedAt) - (a.createdAt || a.capturedAt))
+    .filter((e) => e.pinned || (e.capturedAt || e.createdAt || 0) >= cutoff)
+    .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (b.createdAt || b.capturedAt) - (a.createdAt || a.capturedAt))
     .slice(0, MAX_ENTRIES)
   const baseline = data.dismissedBaselineKeys.slice(-MAX_BASELINE_KEYS)
   const known = data.knownApps.slice(0, MAX_KNOWN_APPS)
@@ -283,6 +284,7 @@ export function getNotificationList(): NotificationEntry[] {
           createdAt: entry.createdAt,
           capturedAt: entry.capturedAt,
           readAt: entry.readAt,
+          ...(entry.pinned ? { pinned: true } : {}),
         }
   })
 }
@@ -637,11 +639,45 @@ export async function markAllNotificationsRead(): Promise<NotificationSummary> {
   return getNotificationSummary()
 }
 
+export async function togglePinNotification(id: string): Promise<NotificationSummary> {
+  loadHistoryOnce()
+  const idx = disk.entries.findIndex((e) => e.id === id)
+  if (idx >= 0) {
+    const nextPinned = !disk.entries[idx].pinned
+    const copy: NotificationEntry = { ...disk.entries[idx] }
+    if (nextPinned) copy.pinned = true
+    else delete copy.pinned
+    disk.entries[idx] = copy
+    await enqueuePersist()
+    notifyChanged()
+  }
+  return getNotificationSummary()
+}
+
+export async function deleteNotification(id: string): Promise<NotificationSummary> {
+  loadHistoryOnce()
+  const target = disk.entries.find((e) => e.id === id)
+  if (target) {
+    const seenKeys = new Set(disk.dismissedBaselineKeys)
+    const k = notifCompositeKey(target.sourceAppId, target.windowsId, target.createdAt)
+    if (!seenKeys.has(k)) disk.dismissedBaselineKeys.push(k)
+    disk.entries = disk.entries.filter((e) => e.id !== id)
+    await enqueuePersist()
+    notifyChanged()
+  }
+  return getNotificationSummary()
+}
+
 export async function clearNotificationHistory(): Promise<NotificationSummary> {
   loadHistoryOnce()
   const now = Date.now()
   const seenKeys = new Set(disk.dismissedBaselineKeys)
+  const keptPinned: NotificationEntry[] = []
   for (const entry of disk.entries) {
+    if (entry.pinned) {
+      keptPinned.push(entry)
+      continue
+    }
     const k = notifCompositeKey(entry.sourceAppId, entry.windowsId, entry.createdAt)
     if (!seenKeys.has(k)) {
       seenKeys.add(k)
@@ -655,7 +691,7 @@ export async function clearNotificationHistory(): Promise<NotificationSummary> {
       disk.dismissedBaselineKeys.push(k)
     }
   }
-  disk.entries = []
+  disk.entries = keptPinned
   disk.clearedAt = now
   await enqueuePersist()
   notifyChanged()

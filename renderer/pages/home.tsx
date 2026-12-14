@@ -13,6 +13,7 @@ import {
   MusicNotes,
   Paperclip,
   SquaresFour,
+  TerminalWindow,
   X,
 } from '@phosphor-icons/react'
 import { NotchChassis, CHROME_X, CHROME_Y } from '../components/notch/NotchChassis'
@@ -32,6 +33,8 @@ import { BookmarksView, BOOKMARKS_HEIGHT, BOOKMARKS_WIDTH } from '../components/
 import { CaptureView, CAPTURE_HEIGHT, CAPTURE_WIDTH } from '../components/widgets/CaptureView'
 import { DoneView, DONE_HEIGHT, DONE_WIDTH } from '../components/widgets/DoneView'
 import { ReminderView, REMINDER_HEIGHT, REMINDER_WIDTH } from '../components/widgets/ReminderView'
+import { UpdateView, UPDATE_HEIGHT, UPDATE_WIDTH } from '../components/widgets/UpdateView'
+import type { UpdateState } from '../../main/updater'
 import { useReminders, type Reminder } from '../hooks/useReminders'
 import type { FileItem } from '../hooks/useFiles'
 import { onStoreChange } from '../lib/store'
@@ -46,6 +49,7 @@ import { useHeadphones } from '../hooks/useHeadphones'
 import { useBattery } from '../hooks/useBattery'
 import { useHud } from '../hooks/useHud'
 import { useAgentActivity } from '../hooks/useAgentActivity'
+import { AgentsView } from '../components/widgets/AgentsView'
 import { useNotifications } from '../hooks/useNotifications'
 import { useBookmarks, type BookmarkToastPayload } from '../hooks/useBookmarks'
 
@@ -59,6 +63,7 @@ const HEADER_TABS = [
   { id: 'bookmarks', label: 'Bookmarks', icon: <BookmarkSimple size={13.5} weight="regular" />, hideIconInWide: false },
   { id: 'music', label: 'Spotify', icon: <MusicNotes size={13.5} weight="regular" />, hideIconInWide: false },
   { id: 'insights', label: 'Insights', icon: <ChartBar size={13.5} weight="regular" />, hideIconInWide: false },
+  { id: 'agents', label: 'Agents', text: 'Agents', icon: <TerminalWindow size={15} weight="fill" />, hideIconInWide: false },
 ]
 
 const SIZES: Record<string, { width: number; height: number }> = {
@@ -224,6 +229,11 @@ export default function HomePage() {
 
   const openChanged = (open: boolean) => {
     notchOpen.current = open
+    if (open && agentActivity && !holdOpen && !capture && view !== 'awake' && view !== 'notifications' &&
+        view !== 'agents' && beforePeek.current === null) {
+      beforePeek.current = view
+      setView('agents')
+    }
     if (!open) {
       if (beforePeek.current !== null) setView(beforePeek.current)
       beforePeek.current = null
@@ -348,19 +358,61 @@ export default function HomePage() {
 
   catchScreenshots.current = settings.catchScreenshots ?? true
 
-  const shownHeaderTabs = HEADER_TABS.filter((t) => !(settings.hiddenViews ?? []).includes(t.id))
+  const shownHeaderTabs = HEADER_TABS.filter((t) => !(settings.hiddenViews ?? []).includes(t.id) &&
+    (t.id !== 'agents' || settings.showAgentActivity !== false))
   useEffect(() => {
     if (HEADER_TABS.some((v) => v.id === view) && !shownHeaderTabs.some((v) => v.id === view)) {
       setView(shownHeaderTabs[0]?.id ?? 'workspace')
     }
-  }, [settings.hiddenViews, view])
+  }, [settings.hiddenViews, settings.showAgentActivity, view])
 
   const align = settings.notchAlign ?? 'center'
   const isPlayingAudio = Boolean(nowPlaying?.isPlaying)
   const audioHud = useHud(settings.showHud ?? true)
-  const agentActivity = useAgentActivity(settings.showAgentActivity ?? true)
+  const agents = useAgentActivity()
+  const [agentHeight, setAgentHeight] = useState(82)
+  const agentActivity = shownHeaderTabs.some(t => t.id === 'agents') ? agents.active : null
+  const questionId = agentActivity?.question?.id
+  useEffect(() => {
+    if (questionId && !notchOpen.current) peek('agents', 5500)
+  }, [questionId])
+  const agentSettings = () => { setSettingsSection('agents'); setView('settings') }
   const notif = useNotifications(view === 'notifications')
   const bellActive = Boolean(notif.summary.enabled || notif.summary.unreadCount > 0 || notif.summary.permission === 'denied')
+
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null)
+  useEffect(() => {
+    void window.bridge?.invoke<UpdateState>('update:get').then((u) => {
+      if (u) setUpdateState(u)
+    })
+    return window.bridge?.on<UpdateState>('update:state', setUpdateState)
+  }, [])
+
+  const peekedUpdateVer = useRef<string | null>(null)
+  const peekedReadyVer = useRef<string | null>(null)
+  const peekedUpdatedBanner = useRef(false)
+  useEffect(() => {
+    if (!updateState || notchOpen.current) return
+    if (updateState.justUpdatedFrom && !peekedUpdatedBanner.current) {
+      peekedUpdatedBanner.current = true
+      peek('update', 8000)
+      return
+    }
+    if (
+      updateState.status === 'available' &&
+      updateState.next &&
+      updateState.next !== updateState.dismissedVersion &&
+      peekedUpdateVer.current !== updateState.next
+    ) {
+      peekedUpdateVer.current = updateState.next
+      peek('update', 12_000)
+      return
+    }
+    if (updateState.status === 'ready' && updateState.next && peekedReadyVer.current !== updateState.next) {
+      peekedReadyVer.current = updateState.next
+      peek('update', 12_000)
+    }
+  }, [updateState?.status, updateState?.next, updateState?.dismissedVersion, updateState?.justUpdatedFrom])
 
   const [bookmarkToast, setBookmarkToast] = useState<BookmarkToastPayload | null>(null)
   const bookmarkToastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -407,7 +459,7 @@ export default function HomePage() {
   }, [timer.finished])
 
   const size =
-    view === 'workspace'
+    view === 'agents' ? { width: 840, height: CHROME_Y + agentHeight } : view === 'workspace'
       ? { width: workspaceWidth(settings.workspaceCards), height: WORKSPACE_HEIGHT }
       : view === 'files'
         ? { width: Math.max(shelfWidth(shelfCount), 660), height: CHROME_Y + SHELF_HEIGHT }
@@ -417,9 +469,11 @@ export default function HomePage() {
             ? { width: DONE_WIDTH, height: DONE_HEIGHT + 16 }
             : view === 'reminder'
               ? { width: REMINDER_WIDTH, height: REMINDER_HEIGHT + 16 }
-              : (SIZES[view] ?? SIZES.workspace)
+              : view === 'update'
+                ? { width: UPDATE_WIDTH, height: UPDATE_HEIGHT + 16 }
+                : (SIZES[view] ?? SIZES.workspace)
 
-  const isTransientView = view === 'capture' || view === 'done' || view === 'reminder'
+  const isTransientView = view === 'capture' || view === 'done' || view === 'reminder' || view === 'update'
   const isCompactSubHeader = view === 'music' || view === 'notifications' || view === 'awake'
   const timerPaused = !timer.isRunning && timer.remainingMs > 0 && !timer.finished
   const showTimerSide =
@@ -557,7 +611,7 @@ export default function HomePage() {
                       </div>
                     )
                   : ({ isPinned, togglePin, close }) => {
-                    const compactBar = size.width < 580
+                    const compactBar = size.width < 665
                     return (
                     <div
                       className={`flex w-full items-center justify-between ${compactBar ? 'gap-1' : 'gap-2'}`}
@@ -620,8 +674,8 @@ export default function HomePage() {
                         <div className={`flex items-center rounded-[10px] border border-white/[0.08] bg-[#141416] ${compactBar ? 'gap-0 p-[2px]' : 'gap-0.5 p-[2.5px]'}`}>
                           {shownHeaderTabs.map((tab) => {
                             const active = view === tab.id
-                            const showText = Boolean(tab.text) && !compactBar
-                            const showIcon = !tab.hideIconInWide || compactBar
+                            const showText = Boolean(tab.text) && !compactBar && (view !== 'agents' || active)
+                            const showIcon = !tab.hideIconInWide || compactBar || view === 'agents'
                             return (
                               <button
                                 key={tab.id}
@@ -703,7 +757,7 @@ export default function HomePage() {
                             title="Settings"
                             aria-pressed={view === 'settings'}
                             onClick={() => {
-                              setSettingsSection('notch')
+                              setSettingsSection(view === 'agents' ? 'agents' : 'notch')
                               setView((cur) => (cur === 'settings' ? 'workspace' : 'settings'))
                             }}
                             className={`relative grid h-[23px] ${compactBar ? 'w-[21px]' : 'w-[24px]'} place-items-center rounded-[7px] transition-colors ${
@@ -721,7 +775,7 @@ export default function HomePage() {
                           type="button"
                           aria-label="Close notch"
                           title="Close notch"
-                          onClick={close}
+                          onClick={() => { setHoldOpen(false); close() }}
                           className={`grid shrink-0 place-items-center rounded-full border border-white/[0.08] bg-white/[0.07] text-white/75 transition-colors hover:bg-white/[0.16] hover:text-white ${
                             compactBar ? 'h-[23px] w-[23px]' : 'h-[26px] w-[26px]'
                           }`}
@@ -741,7 +795,9 @@ export default function HomePage() {
                 transition={{ duration: 0.08, ease: 'easeOut' }}
                 className="h-full"
               >
-                  {view === 'awake' ? (
+                  {view === 'agents' ? (
+                    <AgentsView sessions={agents.sessions} installed={agents.installed} onSize={setAgentHeight} settings={agentSettings} />
+                  ) : view === 'awake' ? (
                     <KeepAwakeView awake={awake} pluggedIn={!battery.supported || battery.charging} />
                   ) : view === 'workspace' ? (
                     <WorkspaceView
@@ -769,6 +825,23 @@ export default function HomePage() {
                         reminders.remove(ringing.id)
                         endRing()
                       }}
+                    />
+                  ) : view === 'update' && updateState ? (
+                    <UpdateView
+                      update={updateState}
+                      onDownload={() => {
+                        setHoldOpen(true)
+                        clearTimeout(release.current)
+                        void window.bridge?.invoke('update:download')
+                      }}
+                      onInstall={() => void window.bridge?.invoke('update:install')}
+                      onDismiss={() => {
+                        void window.bridge?.invoke('update:dismiss')
+                        setHoldOpen(false)
+                        setCloseKey((k) => k + 1)
+                      }}
+                      onCheck={() => void window.bridge?.invoke('update:check')}
+                      onOpenNotes={() => void window.bridge?.invoke('update:open-notes')}
                     />
                   ) : view === 'done' ? (
                     <DoneView
@@ -802,6 +875,9 @@ export default function HomePage() {
                       onRefresh={() => void notif.refresh()}
                       onMarkRead={(id) => void notif.markRead(id)}
                       onMarkAllRead={() => void notif.markAllRead()}
+                      onTogglePin={(id) => void notif.togglePin(id)}
+                      onDelete={(id) => void notif.deleteEntry(id)}
+                      onClear={() => void notif.clearHistory()}
                       onOpenSettings={() => {
                         setSettingsSection('notifications')
                         setView('settings')
@@ -818,6 +894,7 @@ export default function HomePage() {
                       settings={settings}
                       onChange={setSettings}
                       initialSection={settingsSection}
+                      onOpenUpdate={() => setView('update')}
                     />
                   ) : (
                     <DeskView
