@@ -60,11 +60,11 @@ nsis:
 # Microsoft Store package (built separately with `npm run build:store` -> `--win appx`),
 # uploaded to Partner Center where Microsoft signs it.
 appx:
-  identityName: neutron420.Clipdesk
-  publisher: CN=Ritesh Kumar Singh
+  identityName: RiteshKumarSingh.ClipdeskNotch
+  publisher: CN=51FC57D9-B6B8-480D-B10F-8B27268140C9
   publisherDisplayName: Ritesh Kumar Singh
   applicationId: Clipdesk
-  displayName: Clipdesk
+  displayName: Clipdesk Notch
   artifactName: ${productName}-Store-${version}.${ext}
   backgroundColor: "#111113"
   languages:
