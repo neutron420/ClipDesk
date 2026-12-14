@@ -44,14 +44,18 @@ jobs:
             exit 1
           }
 
+      - name: Compile native Windows helpers
+        shell: pwsh
+        run: node scripts/build-notif-helper.cjs
+
       - name: Run typechecks and automated tests
         shell: pwsh
         run: |
           Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
-          npx tsc --noEmit
-          npx tsc -p renderer/tsconfig.json --noEmit
-          npm test
-          npm run test:agents
+          npx tsc --noEmit; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npx tsc -p renderer/tsconfig.json --noEmit; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:agents; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build NSIS .exe installer & Store .appx package
         shell: pwsh

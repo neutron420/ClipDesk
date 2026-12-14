@@ -140,12 +140,11 @@ function main() {
 
   run('npx tsc --noEmit', 'Main process type check')
   run('npx tsc -p renderer/tsconfig.json --noEmit', 'Renderer type check')
+  run('node scripts/build-notif-helper.cjs', 'Compile native Windows helpers')
   if (!skipTests) {
     run('npm test', 'Unit & integration suite')
     run('npm run test:agents', 'Agents hook suite')
   }
-
-  run('node scripts/build-notif-helper.cjs', 'Compile native Windows helpers')
   for (const key of ['CSC_LINK', 'CSC_KEY_PASSWORD', 'WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD']) {
     if (typeof process.env[key] === 'string' && process.env[key].trim() === '') {
       delete process.env[key]
