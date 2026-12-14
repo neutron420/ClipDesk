@@ -16,6 +16,7 @@
     "build": "node scripts/build-notif-helper.cjs && nextron build --win --x64 --publish never",
     "build:store": "node scripts/build-notif-helper.cjs && nextron build --no-pack && electron-builder --win appx --x64 --publish never",
     "release": "node scripts/release.cjs",
+    "release:store": "node scripts/release.cjs --store",
     "test": "node --test tests/*.test.mjs",
     "test:agents": "node scripts/test-agents.mjs",
     "test:e2e": "node --test tests/e2e-notch.mjs",

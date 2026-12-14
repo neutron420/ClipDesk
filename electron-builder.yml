@@ -35,6 +35,16 @@ win:
   target:
     - nsis
   icon: resources/icon.ico
+  requestedExecutionLevel: asInvoker
+  signExts:
+    - ClipdeskAgentHook.exe
+    - ClipdeskAwake.exe
+    - ClipdeskNotifications.exe
+    - "!.appx"
+  signtoolOptions:
+    signingHashAlgorithms:
+      - sha256
+    rfc3161TimeStampServer: http://timestamp.digicert.com
 nsis:
   oneClick: false
   perMachine: false
@@ -55,6 +65,7 @@ appx:
   publisherDisplayName: Ritesh Kumar Singh
   applicationId: Clipdesk
   displayName: Clipdesk
+  artifactName: ${productName}-Store-${version}.${ext}
   backgroundColor: "#111113"
   languages:
     - en-US
