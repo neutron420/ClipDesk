@@ -4,7 +4,7 @@
 
 # Clipdesk
 
-**Dynamic Island & MacBook Notch, Reimagined for Windows**
+**Dynamic Island & Notch, Reimagined for Windows**
 
 Turn the top edge of your Windows 10/11 screen into an always-ready productivity hub — with live AI coding-agent activity, Keep Awake power control, notification history, Spotify & SMTC media controls, Volume/Brightness HUD, Focus timer & Week Kanban, Bookmarks, and a drag-and-drop File Shelf.
 
