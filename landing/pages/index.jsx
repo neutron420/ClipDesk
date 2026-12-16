@@ -157,7 +157,11 @@ function Hero() {
         <h1>A Dynamic Island notch for Windows, one hover away</h1>
         <p>Clipdesk brings your music, tasks, files and AI agents to the top of your Windows 10 or 11 screen.</p>
         <Actions/>
-        <div className="facts">Free to use <i>·</i> MIT licensed <i>·</i> Windows 10 &amp; 11 <i>·</i> <Link href="/changelog/">Changelog</Link> <i>·</i> <a href="#pricing">See what’s included</a></div>
+        <div className="facts">
+          <span className="facts-group">Free to use <i>·</i> MIT licensed <i>·</i> Windows 10 &amp; 11</span>
+          <i className="facts-sep" aria-hidden="true">·</i>
+          <span className="facts-group"><Link href="/changelog/">Changelog</Link> <i>·</i> <a href="#pricing">See what’s included</a></span>
+        </div>
       </div>
       <div className="monitor wallpaper" ref={frame} onPointerEnter={e => {
         if(!showDemo && e.pointerType === 'mouse') { setHover(true); setExpanded(true) }
@@ -258,10 +262,12 @@ function Tour() {
               <span><strong>{title}</strong><span id={'copy-'+id} className="copy" aria-hidden={index!==n}><span>{body}</span></span></span>
             </button>)}
         </div>
-        <div className="gallery wallpaper">
-          {chapters.map(([id,title],n)=><img src={'/shots/'+id+'.png'} key={id} className={index===n?'current':''}
-            alt={index===n?'Clipdesk · '+title:''} loading="lazy" style={{'--width':views[id][2]+'%'}}/>)}
-          <div className="dots">{chapters.map(([id,title],n)=><button key={id} aria-label={'Show '+title} aria-pressed={index===n} onClick={()=>select(n)}/>)}</div>
+        <div className="gallery-wrap">
+          <div className="gallery wallpaper">
+            {chapters.map(([id,title],n)=><img src={'/shots/'+id+'.png'} key={id} className={index===n?'current':''}
+              alt={index===n?'Clipdesk · '+title:''} loading="lazy" style={{'--width':views[id][2]+'%'}}/>)}
+            <div className="dots">{chapters.map(([id,title],n)=><button key={id} aria-label={'Show '+title} aria-pressed={index===n} onClick={()=>select(n)}/>)}</div>
+          </div>
         </div>
       </div>
     </div>
