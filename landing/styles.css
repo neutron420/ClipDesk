@@ -185,6 +185,7 @@ h1 { font-size: 46px; max-width: 560px; margin: 12px auto 0 }
 .site-nav--hero .desktop-nav-links a:hover { color: #111114 }
 .site-nav-inner { width: min(1040px, calc(100% - 48px)); height: 60px; margin: auto; display: flex; align-items: center; justify-content: space-between; gap: 20px }
 .site-brand { display: inline-flex; align-items: center; gap: 10px; text-decoration: none; font-weight: 600; font-size: 16px; letter-spacing: -.02em; color: #1d1d1f }
+.site-brand span { font-family: 'Shadows Into Light Two', cursive; font-size: 21px; font-weight: 400; letter-spacing: .05em; line-height: 1; text-transform: uppercase }
 .site-brand img { border-radius: 7px }
 .desktop-nav-links { display: flex; align-items: center; gap: 24px }
 .desktop-nav-links a { font-size: 13.5px; color: #525257; text-decoration: none; font-weight: 450; transition: color .14s }
