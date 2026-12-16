@@ -166,7 +166,7 @@ function Hero() {
       <div className="monitor wallpaper" ref={frame} onPointerEnter={e => {
         if(!showDemo && e.pointerType === 'mouse') { setHover(true); setExpanded(true) }
       }} onPointerLeave={() => setHover(false)}>
-        {showDemo ? <>
+        {showDemo ? (
           <video
             ref={vid}
             className="hero-video"
@@ -179,17 +179,10 @@ function Hero() {
             muted
             playsInline
             preload="metadata"
+            onClick={() => setPlaying(p => !p)}
             aria-label="Clipdesk product walkthrough"
           />
-          <button
-            type="button"
-            className="video-toggle"
-            onClick={() => setPlaying(p => !p)}
-            aria-label={playing ? 'Pause demo video' : 'Play demo video'}
-          >
-            {playing ? 'Pause demo' : 'Play demo'}
-          </button>
-        </> : <button aria-label={expanded ? 'Collapse Clipdesk preview' : 'Expand Clipdesk preview'}
+        ) : <button aria-label={expanded ? 'Collapse Clipdesk preview' : 'Expand Clipdesk preview'}
           aria-expanded={expanded} className={'preview ' + (expanded ? 'open' : '')}
           onClick={() => {setManual(true);setExpanded(!expanded)}}>
           <img src="/shots/closed.png" className="closed" alt="" fetchPriority="high"/>

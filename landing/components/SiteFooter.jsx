@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Menu, X } from 'lucide-react'
 
 export const REPO_URL = 'https://github.com/neutron420/ClipDesk'
@@ -72,39 +72,49 @@ export function NavBar({ hero = false, menuOpen, onToggleMenu, onCloseMenu }) {
           </button>
         </div>
       </nav>
-      {menuOpen && (
-        <div className={'mobile-nav-drawer' + (hero ? ' mobile-nav-drawer--hero' : '')}>
-          <nav aria-label="Mobile menu">
-            <Link href="/#tour" onClick={onCloseMenu}>Features</Link>
-            <Link href="/#pricing" onClick={onCloseMenu}>Pricing</Link>
-            <Link href="/changelog/" onClick={onCloseMenu}>Changelog</Link>
-            <Link href="/#faq" onClick={onCloseMenu}>FAQs</Link>
-            <a href={REPO_URL} target="_blank" rel="noopener noreferrer" onClick={onCloseMenu}>GitHub</a>
-            <a className="mobile-drawer-bmc" href={BMC_URL} target="_blank" rel="noopener noreferrer" onClick={onCloseMenu}>
-              <BuyMeACoffeeIcon size={18} />
-              <span>Buy me a coffee</span>
-            </a>
-          </nav>
-        </div>
-      )}
+      <div
+        className={'mobile-nav-drawer' + (hero ? ' mobile-nav-drawer--hero' : '') + (menuOpen ? ' is-open' : '')}
+        aria-hidden={!menuOpen}
+        inert={!menuOpen}
+      >
+        <nav aria-label="Mobile menu">
+          <Link href="/#tour" onClick={onCloseMenu}>Features</Link>
+          <Link href="/#pricing" onClick={onCloseMenu}>Pricing</Link>
+          <Link href="/changelog/" onClick={onCloseMenu}>Changelog</Link>
+          <Link href="/#faq" onClick={onCloseMenu}>FAQs</Link>
+          <a href={REPO_URL} target="_blank" rel="noopener noreferrer" onClick={onCloseMenu}>GitHub</a>
+          <a className="mobile-drawer-bmc" href={BMC_URL} target="_blank" rel="noopener noreferrer" onClick={onCloseMenu}>
+            <BuyMeACoffeeIcon size={18} />
+            <span>Buy me a coffee</span>
+          </a>
+        </nav>
+      </div>
     </>
   )
 }
 
 export function SiteNav({ hero = false }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const navRef = useRef(null)
   useEffect(() => {
     if (!menuOpen) return
     const onKey = (e) => { if (e.key === 'Escape') setMenuOpen(false) }
+    const onPointerDown = (e) => {
+      if (navRef.current && !navRef.current.contains(e.target)) setMenuOpen(false)
+    }
     window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    window.addEventListener('pointerdown', onPointerDown)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('pointerdown', onPointerDown)
+    }
   }, [menuOpen])
   return hero ? (
-    <div className="site-nav site-nav--hero">
+    <div ref={navRef} className="site-nav site-nav--hero">
       <NavBar hero menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((o) => !o)} onCloseMenu={() => setMenuOpen(false)} />
     </div>
   ) : (
-    <header className="site-nav">
+    <header ref={navRef} className="site-nav">
       <NavBar menuOpen={menuOpen} onToggleMenu={() => setMenuOpen((o) => !o)} onCloseMenu={() => setMenuOpen(false)} />
     </header>
   )

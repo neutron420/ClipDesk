@@ -8,8 +8,22 @@ next-env.d.ts
 # build
 /app
 /dist
+/landing/out
+/landing/.next
 /native/awake/ClipdeskAwake.exe
 /native/agents/ClipdeskAgentHook.exe
+
+# logs, env, certificates & OS files
+*.log
+*.tsbuildinfo
+.env
+.env.*
+*.pfx
+*.p12
+*.cer
+*.key
+.DS_Store
+Thumbs.db
 
 # marketing / store assets (local only)
 /reel
