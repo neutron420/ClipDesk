@@ -140,6 +140,7 @@ export function SiteFooter() {
                 <li><Link href="/#tour">Features</Link></li>
                 <li><Link href="/#features">Under the hood</Link></li>
                 <li><Link href="/#pricing">Pricing</Link></li>
+                <li><Link href="/#sponsor">Sponsors</Link></li>
                 <li><a href={DOWNLOAD_URL}>Download</a></li>
                 <li><Link href="/changelog/">What’s new</Link></li>
               </ul>

@@ -6,6 +6,8 @@ import {
   Inbox, Layers, LockKeyhole, Monitor, Music2, Plus, Timer,
 } from 'lucide-react'
 import { DOWNLOAD_URL, GithubIcon, REPO_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
+import { SponsorSection } from '../components/SponsorSection'
+import { SponsorSuccessModal } from '../components/SponsorSuccessModal'
 import { CHANGELOG_RELEASES } from './changelog'
 
 const repo = REPO_URL
@@ -308,6 +310,7 @@ export default function Home() {
             <Actions dark/>
           </div>
         </section>
+        <SponsorSection/>
         <section id="faq" aria-labelledby="faq-title" className="band faq-section">
           <div className="faq-intro" data-reveal>
             <h2 id="faq-title">A few things<br/><span>worth knowing.</span></h2>
@@ -364,6 +367,7 @@ export default function Home() {
         </section>
       </div>
     </main>
+    <SponsorSuccessModal/>
     <SiteFooter/>
   </>
 }

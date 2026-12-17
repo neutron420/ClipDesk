@@ -3,12 +3,15 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack -p 3080",
-    "build": "next build --webpack"
+    "build": "next build --webpack",
+    "start": "next start -p 3080"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@fontsource-variable/inter": "^5.2.0",
     "@fontsource-variable/inter-tight": "^5.2.0",
     "@fontsource/shadows-into-light-two": "^5.2.0",
+    "@neondatabase/serverless": "^1.2.2",
     "lucide-react": "1.48.0",
     "next": "16.3.5",
     "react": "19.3.0",
