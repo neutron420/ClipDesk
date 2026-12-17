@@ -286,6 +286,7 @@ export default function Home() {
   }, [])
   return <>
     <Head>
+      <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
       <title>Clipdesk | A Dynamic Island for Windows</title>
       <meta name="description" content="A free, open-source Windows notch for tasks, music, files, notifications and coding agents. Download Clipdesk for Windows 10 and 11."/>
       <link rel="icon" href="/logo.png"/>

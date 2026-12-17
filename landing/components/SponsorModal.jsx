@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ArrowRight, Check, CheckCircle2, ImagePlus, Loader2, Upload, X } from 'lucide-react'
+import { ArrowRight, Check, ImagePlus, Loader2, X } from 'lucide-react'
 import {
   DEFAULT_SPONSOR_CURRENCY,
   DEFAULT_SPONSOR_PRICE_CENTS,
@@ -39,6 +39,7 @@ export function SponsorModal({
   const errorId = useId()
 
   const dialogRef = useRef(null)
+  const logoRef = useRef(null)
   const brandRef = useRef(null)
   const urlRef = useRef(null)
   const descRef = useRef(null)
@@ -57,12 +58,21 @@ export function SponsorModal({
   const [touched, setTouched] = useState({})
   const [fieldErrors, setFieldErrors] = useState({})
   const [submitError, setSubmitError] = useState(null)
-  const [loadingStep, setLoadingStep] = useState(null) // 'uploading' | 'checkout' | null
+  const [loadingStep, setLoadingStep] = useState(null)
 
   const busy = loadingStep !== null
   const priceLabel = formatSponsorPrice(priceCents, currency)
 
   useDialogModal(dialogRef, { isOpen, onClose, disabled: busy })
+
+  useEffect(() => {
+    // Restoring the page with Back from checkout should unlock the form.
+    const restore = (event) => {
+      if (event.persisted) setLoadingStep(null)
+    }
+    window.addEventListener('pageshow', restore)
+    return () => window.removeEventListener('pageshow', restore)
+  }, [])
 
   // Clean up local object URL previews on change or unmount
   useEffect(() => {
@@ -72,7 +82,7 @@ export function SponsorModal({
   }, [logoPreviewUrl])
 
   function validateLogoSelection(file) {
-    if (!file) return 'Please upload your product logo.'
+    if (!file || !file.size) return 'Please choose a non-empty logo file.'
     if (!ALLOWED_MIME.has(file.type)) {
       return 'Use a PNG, JPG, WebP, or SVG logo image.'
     }
@@ -86,12 +96,14 @@ export function SponsorModal({
     if (!file) return
     const err = validateLogoSelection(file)
     if (err) {
+      setLogoFile(null)
+      setLogoPreviewUrl('')
+      setUploadedLogo(null)
       setFieldErrors((prev) => ({ ...prev, logo: err }))
       setSubmitError(err)
       return
     }
 
-    if (logoPreviewUrl) URL.revokeObjectURL(logoPreviewUrl)
     setLogoFile(file)
     setLogoPreviewUrl(URL.createObjectURL(file))
     setUploadedLogo(null)
@@ -146,40 +158,42 @@ export function SponsorModal({
         email: true,
       })
 
-      if (nextErrors.brandName) brandRef.current?.focus()
+      if (nextErrors.logo) logoRef.current?.focus()
+      else if (nextErrors.brandName) brandRef.current?.focus()
       else if (nextErrors.productUrl) urlRef.current?.focus()
       else if (nextErrors.description) descRef.current?.focus()
       else if (nextErrors.email) emailRef.current?.focus()
 
-      setSubmitError(Object.values(nextErrors)[0])
+      setSubmitError(nextErrors.logo || Object.values(nextErrors)[0])
       return
     }
 
+    setLoadingStep('preparing')
     try {
       let logoMeta = uploadedLogo
       if (!logoMeta && logoFile) {
-        setLoadingStep('uploading')
         const upRes = await fetch(getApiUrl('/api/sponsor/upload'), {
           method: 'POST',
-          headers: {
-            'Content-Type': logoFile.type || 'application/octet-stream',
-            'X-Logo-Type': logoFile.type || '',
-          },
+          headers: { 'Content-Type': logoFile.type },
           body: logoFile,
+          signal: AbortSignal.timeout(45000),
         })
         const upData = await upRes.json().catch(() => ({}))
-        if (!upRes.ok) {
-          const uploadErr = upData.error || 'Logo upload failed. Check your R2 storage setup.'
-          setFieldErrors((prev) => ({ ...prev, logo: uploadErr }))
-          throw new Error(uploadErr)
+        if (!upRes.ok || !upData?.logoUrl || !upData?.logoKey) {
+          if (upRes.status === 400 || upRes.status === 413) {
+            const message = upData?.error || 'Choose a supported logo up to 2 MB.'
+            setFieldErrors((prev) => ({ ...prev, logo: message }))
+            throw new Error(message)
+          }
+          throw new Error('We couldn’t save your logo. Please try again later.')
         }
         logoMeta = { logoUrl: upData.logoUrl, logoKey: upData.logoKey }
         setUploadedLogo(logoMeta)
       }
 
-      setLoadingStep('checkout')
       const res = await fetch(getApiUrl('/api/sponsor/checkout'), {
         method: 'POST',
+        signal: AbortSignal.timeout(45000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           brandName: check.data.brandName,
@@ -191,17 +205,20 @@ export function SponsorModal({
         }),
       })
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        throw new Error(data.error || 'Failed to create Dodo Payments checkout session.')
+      if ((res.status === 400 || res.status === 409) && data?.error) {
+        throw new Error(data.error)
+      }
+      if (!res.ok || !data?.checkoutUrl || !URL.canParse(data.checkoutUrl) ||
+          new URL(data.checkoutUrl).protocol !== 'https:') {
+        throw new Error('We couldn’t open checkout. Please try again later.')
       }
 
-      if (!data.checkoutUrl) {
-        throw new Error('No checkout URL returned from the payment server.')
-      }
-
-      window.location.href = data.checkoutUrl
+      setLoadingStep('redirecting')
+      window.location.assign(data.checkoutUrl)
     } catch (err) {
-      setSubmitError(err?.message || 'Something went wrong. Please try again.')
+      setSubmitError(err?.name === 'TimeoutError' || err instanceof TypeError
+        ? 'Connection interrupted. Check your internet and try again.'
+        : err?.message || 'Something went wrong. Please try again.')
       setLoadingStep(null)
     }
   }
@@ -209,7 +226,7 @@ export function SponsorModal({
   return (
     <dialog
       ref={dialogRef}
-      className="sponsor-dialog"
+      className="sponsor-dialog sponsor-dialog--form"
       closedby="any"
       aria-labelledby={titleId}
     >
@@ -218,11 +235,10 @@ export function SponsorModal({
           <div>
             <h1 id={titleId} className="sponsor-modal-title">
               <span>Become a Sponsor</span>
-              <span className="sponsor-modal-price">({priceLabel})</span>
-              <img src="/logo.png" alt="" width="28" height="28" className="sponsor-modal-mascot" />
+              <span className="sponsor-modal-price">{priceLabel}</span>
             </h1>
             <p className="sponsor-modal-sub">
-              Tell us about your brand and pay on the next page. Get featured in our Sponsor section soon.
+              Add your brand details, then pay on the next page.
             </p>
           </div>
           <button
@@ -236,20 +252,12 @@ export function SponsorModal({
           </button>
         </div>
 
-        <form id={formId} method="post" onSubmit={handleSubmit} noValidate className="sponsor-form">
-          <div
-            role="status"
-            aria-live="polite"
-            id={errorId}
-            className={'sponsor-form-error' + (submitError ? ' is-visible' : '')}
-          >
-            {submitError || ''}
-          </div>
-
+        <form id={formId} method="post" onSubmit={handleSubmit} onChangeCapture={() => setSubmitError(null)}
+          noValidate className="sponsor-form" aria-busy={busy}>
           <div className="sponsor-field">
             <div className="sponsor-label-row">
               <label htmlFor={logoInputId}>Logo <span className="req" aria-hidden="true">*</span></label>
-              <span className="sponsor-hint">PNG, JPG, WebP, SVG · max 2 MB</span>
+              <span className="sponsor-hint">PNG, JPG, WebP, SVG · 2 MB max</span>
             </div>
 
             <label
@@ -257,7 +265,7 @@ export function SponsorModal({
               className={
                 'sponsor-dropzone' +
                 (isDragging ? ' is-dragging' : '') +
-                (loadingStep === 'uploading' ? ' is-uploading' : '') +
+                (busy ? ' is-busy' : '') +
                 (uploadedLogo ? ' is-uploaded' : '') +
                 (fieldErrors.logo ? ' is-invalid' : '')
               }
@@ -280,55 +288,22 @@ export function SponsorModal({
                 ) : (
                   <ImagePlus size={18} strokeWidth={1.75} aria-hidden="true" />
                 )}
-                {loadingStep === 'uploading' && (
-                  <span className="sponsor-logo-spinner" aria-hidden="true">
-                    <Loader2 size={16} strokeWidth={2.2} className="sponsor-spin" />
-                  </span>
-                )}
               </span>
               <span className="sponsor-drop-copy">
                 <strong>{logoFile ? logoFile.name : 'Upload brand logo'}</strong>
                 <span>
-                  {loadingStep === 'uploading' ? (
-                    <>
-                      <Loader2 size={11} className="sponsor-spin" aria-hidden="true" />
-                      Uploading logo to storage...
-                    </>
-                  ) : uploadedLogo ? (
-                    <>
-                      <CheckCircle2 size={11} className="sponsor-icon-ok" aria-hidden="true" />
-                      Logo uploaded · ready for checkout
-                    </>
-                  ) : logoFile ? (
-                    <>
-                      <Check size={11} className="sponsor-icon-ready" aria-hidden="true" />
-                      {formatFileSize(logoFile.size)} · Ready to upload
-                    </>
-                  ) : (
-                    <>
-                      <Upload size={11} aria-hidden="true" />
-                      Square icon · max 2 MB
-                    </>
-                  )}
+                  {logoFile ? formatFileSize(logoFile.size) : 'Square images work best'}
+                  {uploadedLogo && <><Check size={12} className="sponsor-icon-ok" aria-hidden="true" /> Saved</>}
                 </span>
               </span>
-              {loadingStep === 'uploading' ? (
-                <span className="sponsor-drop-pill sponsor-drop-pill--loading">
-                  <Loader2 size={11} className="sponsor-spin" aria-hidden="true" />
-                  Uploading
-                </span>
-              ) : uploadedLogo ? (
-                <span className="sponsor-drop-pill sponsor-drop-pill--done">
-                  <Check size={11} strokeWidth={2.4} aria-hidden="true" />
-                  Saved
-                </span>
-              ) : logoFile ? (
-                <span className="sponsor-drop-pill">Change</span>
-              ) : null}
+              {!busy && <span className="sponsor-drop-pill">{logoFile ? 'Change' : 'Choose'}</span>}
             </label>
 
             <input
+              ref={logoRef}
               id={logoInputId}
+              aria-invalid={Boolean(fieldErrors.logo)}
+              aria-describedby={submitError ? errorId : undefined}
               name="logo"
               type="file"
               disabled={busy}
@@ -336,6 +311,7 @@ export function SponsorModal({
               className="visually-hidden"
               onChange={(e) => {
                 const file = e.target.files?.[0]
+                e.target.value = ''
                 if (file) applySelectedLogo(file)
               }}
             />
@@ -348,7 +324,7 @@ export function SponsorModal({
               id={brandInputId}
               name="brandName"
               type="text"
-              autoFocus
+              readOnly={busy}
               required
               maxLength={60}
               autoComplete="organization"
@@ -378,6 +354,7 @@ export function SponsorModal({
               ref={urlRef}
               id={urlInputId}
               name="productUrl"
+              readOnly={busy}
               type="text"
               inputMode="url"
               required
@@ -405,17 +382,18 @@ export function SponsorModal({
           <div className="sponsor-field">
             <div className="sponsor-label-row">
               <label htmlFor={descInputId}>Description <span className="req" aria-hidden="true">*</span></label>
-              <span className="sponsor-hint">{description.length}/200 characters</span>
+              <span className="sponsor-hint">{description.length}/200</span>
             </div>
             <textarea
               ref={descRef}
               id={descInputId}
               name="description"
+              readOnly={busy}
               required
-              rows={3}
+              rows={2}
               maxLength={200}
               enterKeyHint="next"
-              placeholder="Short description highlighting what your product does."
+              placeholder="What does your product do?"
               aria-invalid={Boolean(touched.description && fieldErrors.description)}
               aria-describedby={submitError ? errorId : undefined}
               value={description}
@@ -440,6 +418,7 @@ export function SponsorModal({
               ref={emailRef}
               id={emailInputId}
               name="email"
+              readOnly={busy}
               type="email"
               required
               autoComplete="email"
@@ -463,14 +442,15 @@ export function SponsorModal({
             />
           </div>
 
-          <button type="submit" disabled={busy} className="sponsor-submit-btn">
+        </form>
+        <div className="sponsor-form-footer" aria-live="polite">
+          <div id={errorId} role="alert" className="sponsor-form-error">{submitError}</div>
+          <button type="submit" form={formId} disabled={busy} className="sponsor-submit-btn">
             {busy ? (
               <>
                 <Loader2 size={16} className="sponsor-spin" aria-hidden="true" />
                 <span>
-                  {loadingStep === 'uploading'
-                    ? 'Uploading logo to R2...'
-                    : 'Opening Dodo Payments...'}
+                  {loadingStep === 'redirecting' ? 'Redirecting to payment…' : 'Preparing checkout…'}
                 </span>
               </>
             ) : (
@@ -480,7 +460,7 @@ export function SponsorModal({
               </>
             )}
           </button>
-        </form>
+        </div>
       </div>
     </dialog>
   )

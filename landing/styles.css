@@ -516,6 +516,17 @@ dialog.sponsor-dialog {
   box-shadow: 0 24px 70px rgba(0, 0, 0, .2);
 }
 dialog.sponsor-dialog--compact { width: min(380px, calc(100vw - 24px)) }
+html:has(.sponsor-dialog[open]) { overflow: hidden }
+dialog.sponsor-dialog--form {
+  --dialog-space: max(12px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  max-width: calc(100vw - 24px);
+  max-height: calc(100dvh - 2 * var(--dialog-space));
+  overflow: hidden;
+}
+.sponsor-dialog--form .sponsor-modal-card {
+  display: flex; flex-direction: column;
+  max-height: calc(100dvh - 2 * var(--dialog-space) - 2px);
+}
 dialog.sponsor-dialog:modal { overscroll-behavior: contain }
 dialog.sponsor-dialog[open] { animation: sponsorDialogIn 170ms cubic-bezier(.2,.8,.2,1) both }
 dialog.sponsor-dialog::backdrop {
@@ -531,8 +542,7 @@ dialog.sponsor-dialog::backdrop {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
   margin: 0; font-size: 19px; font-weight: 600; line-height: 1.25; letter-spacing: -.025em; color: #18181b;
 }
-.sponsor-modal-price { color: #a1a1aa; font-weight: 500 }
-.sponsor-modal-mascot { border-radius: 8px; flex: none }
+.sponsor-modal-price { color: #52525b; font: 550 14px/1.4 var(--display); background: #f4f4f5; border-radius: 8px; padding: 2px 7px }
 .sponsor-modal-sub { margin-top: 4px; font-size: 12.5px; line-height: 1.48; color: #71717a }
 
 .sponsor-modal-close {
@@ -543,21 +553,26 @@ dialog.sponsor-dialog::backdrop {
 .sponsor-modal-close:hover { background: #f4f4f5; color: #18181b }
 .sponsor-modal-close:disabled { opacity: .45; cursor: not-allowed }
 
-.sponsor-form { display: flex; flex-direction: column; gap: 12px }
+.sponsor-form {
+  display: flex; flex-direction: column; gap: 12px; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  margin: 0 -8px; padding: 4px 8px; scroll-padding: 8px;
+}
+.sponsor-form-footer { padding-top: 10px }
 .sponsor-form-error {
-  display: none; padding: 9px 11px; border-radius: 11px;
+  margin-bottom: 8px; padding: 8px 10px; border-radius: 11px; overflow-wrap: anywhere;
   border: 1px solid #fecdd3; background: #fff1f2; color: #be123c;
   font-size: 12px; line-height: 1.45;
 }
-.sponsor-form-error.is-visible { display: block }
+.sponsor-form-error:empty { display: none }
 
-.sponsor-field { display: flex; flex-direction: column; gap: 5px }
+.sponsor-field { display: flex; flex-direction: column; gap: 5px; flex: none; position: relative; min-width: 0 }
 .sponsor-label-row { display: flex; align-items: center; justify-content: space-between; gap: 10px }
 .sponsor-field label { font-size: 12.5px; font-weight: 550; color: #3f3f46; white-space: nowrap; flex: none }
 .sponsor-field .req { color: #e11d48 }
-.sponsor-hint { font-size: 11.5px; color: #a1a1aa; text-align: right; white-space: nowrap }
+.sponsor-hint { font-size: 11.5px; color: #71717a; text-align: right }
 
-.sponsor-field input,
+.sponsor-field input:not([type=file]),
 .sponsor-field textarea {
   width: 100%; border-radius: 11px; border: 1px solid #e4e4e7; background: #ffffff;
   padding: 9px 12px; font: inherit; font-size: max(16px, .875rem); color: #18181b;
@@ -583,7 +598,8 @@ dialog.sponsor-dialog::backdrop {
   cursor: pointer; transition: border-color .16s, background-color .16s;
 }
 .sponsor-dropzone:hover, .sponsor-dropzone.is-dragging { border-color: #18181b; background: #f4f4f5 }
-.sponsor-dropzone.is-uploading { border-style: solid; border-color: #a1a1aa; background: #f4f4f5; cursor: progress }
+.sponsor-dropzone.is-busy { cursor: progress; pointer-events: none }
+.sponsor-dropzone:has(+ input:focus-visible) { outline: 2px solid #18181b; outline-offset: 2px }
 .sponsor-dropzone.is-uploaded { border-style: solid; border-color: #bbf7d0; background: #f8fffb }
 .sponsor-dropzone.is-invalid { border-color: #f43f5e; background: #fffafb }
 
@@ -593,27 +609,19 @@ dialog.sponsor-dialog::backdrop {
   border: 1px solid rgba(0, 0, 0, .08); background: #ffffff; color: #71717a;
   display: flex; align-items: center; justify-content: center;
 }
-.sponsor-logo-preview img { width: 100%; height: 100%; object-fit: cover }
-.sponsor-logo-spinner {
-  position: absolute; inset: 0;
-  display: flex; align-items: center; justify-content: center;
-  background: rgba(255, 255, 255, .82); color: #18181b;
-}
+.sponsor-logo-preview img { width: 100%; height: 100%; object-fit: contain }
 .sponsor-drop-copy { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1 }
 .sponsor-drop-copy strong {
   font-size: 13px; font-weight: 550; color: #18181b;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
-.sponsor-drop-copy span { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #71717a }
+.sponsor-drop-copy span { display: inline-flex; align-items: center; flex-wrap: wrap; white-space: normal; gap: 4px; font-size: 11px; color: #71717a }
 .sponsor-icon-ok { color: #16a34a; flex: none }
-.sponsor-icon-ready { color: #3f3f46; flex: none }
 .sponsor-drop-pill {
   flex: none; display: inline-flex; align-items: center; gap: 4px;
   padding: 3px 8px; border-radius: 999px; border: 1px solid #e4e4e7;
   background: #ffffff; color: #52525b; font-size: 11px; font-weight: 550;
 }
-.sponsor-drop-pill--loading { border-color: #d4d4d8; color: #18181b }
-.sponsor-drop-pill--done { border-color: #bbf7d0; background: #f0fdf4; color: #15803d }
 
 .sponsor-submit-btn {
   width: 100%; min-height: 44px; margin-top: 2px;
@@ -626,7 +634,7 @@ dialog.sponsor-dialog::backdrop {
 }
 .sponsor-submit-btn:hover { filter: brightness(1.08) }
 .sponsor-submit-btn:active { transform: scale(.99) }
-.sponsor-submit-btn:disabled { opacity: .6; cursor: not-allowed }
+.sponsor-submit-btn:disabled { cursor: progress }
 .sponsor-spin { animation: sponsorSpin .85s linear infinite }
 
 .sponsor-success-card { position: relative; text-align: center; padding: 30px 26px 26px }
@@ -757,10 +765,27 @@ dialog.sponsor-dialog::backdrop {
   .sponsor-slot-label { max-width: 76px; font-size: 11.5px }
   .sponsor-pitch { font-size: 16.5px }
   .sponsor-questions { margin-top: 28px }
-  .sponsor-modal-card { padding: 18px }
-  .sponsor-modal-head { padding-bottom: 10px }
+  .sponsor-modal-card { padding: 16px }
+  .sponsor-modal-head { gap: 4px; padding-bottom: 8px }
+  .sponsor-modal-close { width: 44px; height: 44px; margin: -9px -9px 0 0 }
   .sponsor-modal-title { font-size: 18px }
-  .sponsor-form { gap: 12px }
+  .sponsor-form { gap: 10px }
+  .sponsor-field { gap: 4px }
+  .sponsor-field textarea { min-height: 64px; resize: none }
+  .sponsor-dropzone { padding: 7px 8px; gap: 8px }
+  .sponsor-hint { font-size: 11px }
+  .sponsor-form-footer .sponsor-submit-btn { min-height: 46px }
+}
+@media (max-height: 600px) {
+  .sponsor-modal-sub { display: none }
+  .sponsor-dialog--form .sponsor-modal-card { padding-block: 12px }
+  .sponsor-form { gap: 8px }
+  .sponsor-form-footer { padding-top: 5px }
+}
+@media (max-height: 320px) {
+  dialog.sponsor-dialog--form { overflow-y: auto }
+  .sponsor-dialog--form .sponsor-modal-card { max-height: none }
+  .sponsor-form { overflow: visible }
 }
 @media (max-width: 380px) {
   .sponsor-band ul.sponsor-grid { gap: 16px 12px }

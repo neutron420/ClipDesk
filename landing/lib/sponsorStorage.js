@@ -18,6 +18,10 @@ export function getR2Config() {
       'Cloudflare R2 storage is not configured (set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET_NAME, and R2_PUBLIC_BASE_URL).',
     )
   }
+  if (!/^[a-z0-9]+$/i.test(accountId) || !/^[a-z0-9-]{3,63}$/.test(bucket) ||
+      !URL.canParse(publicBaseUrl) || !publicBaseUrl.startsWith('https://')) {
+    throw new SponsorServiceConfigError('Invalid R2 account, bucket or public URL.')
+  }
 
   return {
     accountId,
@@ -26,6 +30,18 @@ export function getR2Config() {
     bucket,
     publicBaseUrl,
   }
+}
+
+export function createLogoClient(r2) {
+  return new S3Client({
+    region: 'auto',
+    endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: r2.accessKeyId,
+      secretAccessKey: r2.secretAccessKey,
+    },
+    maxAttempts: 2,
+  })
 }
 
 export function inspectImageBuffer(buffer, declaredMime = '') {
@@ -87,25 +103,20 @@ export async function uploadSponsorLogo({ buffer, declaredMime }) {
   }
 
   const r2 = getR2Config()
-  const client = new S3Client({
-    region: 'auto',
-    endpoint: `https://${r2.accountId}.r2.cloudflarestorage.com`,
-    credentials: {
-      accessKeyId: r2.accessKeyId,
-      secretAccessKey: r2.secretAccessKey,
-    },
-  })
-
+  const client = createLogoClient(r2)
   const key = `pending/${crypto.randomUUID()}.${inspection.ext}`
-  await client.send(
-    new PutObjectCommand({
+  try {
+    await client.send(new PutObjectCommand({
       Bucket: r2.bucket,
       Key: key,
       Body: buffer,
+      ContentLength: buffer.length,
       ContentType: inspection.contentType,
       CacheControl: 'public, max-age=31536000, immutable',
-    }),
-  )
+    }), { abortSignal: AbortSignal.timeout(15000) })
+  } finally {
+    client.destroy()
+  }
 
   return {
     logoKey: key,

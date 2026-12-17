@@ -4,6 +4,7 @@
   "scripts": {
     "dev": "next dev --webpack -p 3080",
     "build": "next build --webpack",
+    "check:logo": "node --env-file-if-exists=.env.local scripts/check-logo.mjs",
     "start": "next start -p 3080"
   },
   "dependencies": {

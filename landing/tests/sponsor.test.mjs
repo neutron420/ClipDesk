@@ -186,14 +186,15 @@ test('getDodoConfig selects live endpoint cleanly for dodo_live_ keys', () => {
 })
 
 test('getGmailConfig normalizes spaced app passwords and reports configured state', () => {
-  process.env.GMAIL_USER = ' fnaticritesh2004@gmail.com '
-  process.env.GMAIL_APP_PASSWORD = ' abcd efgh ijkl mnop '
+  const groups = Array.from({ length: 4 }, () => crypto.randomBytes(2).toString('hex'))
+  process.env.GMAIL_USER = ' sender@example.com '
+  process.env.GMAIL_APP_PASSWORD = ` ${groups.join(' ')} `
   process.env.SPONSOR_NOTIFY_EMAIL = ''
   const cfg = getGmailConfig()
   assert.equal(cfg.configured, true)
-  assert.equal(cfg.user, 'fnaticritesh2004@gmail.com')
-  assert.equal(cfg.pass, 'abcdefghijklmnop')
-  assert.equal(cfg.notifyEmail, 'fnaticritesh2004@gmail.com')
+  assert.equal(cfg.user, 'sender@example.com')
+  assert.equal(cfg.pass, groups.join(''))
+  assert.equal(cfg.notifyEmail, 'sender@example.com')
 
   process.env.GMAIL_APP_PASSWORD = ''
   assert.equal(getGmailConfig().configured, false)
@@ -243,7 +244,7 @@ test('sponsor email builders escape HTML/XSS, neutralize unsafe URLs, and format
 })
 
 test('sponsor mailers skip safely when unconfigured and dispatch cleanly via transport', async () => {
-  process.env.GMAIL_USER = 'fnaticritesh2004@gmail.com'
+  process.env.GMAIL_USER = 'sender@example.com'
   process.env.GMAIL_APP_PASSWORD = ''
   const skipped = await sendSponsorAdminEmail({
     sponsor: { brandName: 'Acme', amountCents: 54900, currency: 'INR' },
@@ -259,9 +260,8 @@ test('sponsor mailers skip safely when unconfigured and dispatch cleanly via tra
   }
   const config = {
     configured: true,
-    user: 'fnaticritesh2004@gmail.com',
-    pass: 'abcdefghijklmnop',
-    notifyEmail: 'fnaticritesh2004@gmail.com',
+    user: 'sender@example.com',
+    notifyEmail: 'sender@example.com',
   }
 
   const adminRes = await sendSponsorAdminEmail(
@@ -297,8 +297,8 @@ test('sponsor mailers skip safely when unconfigured and dispatch cleanly via tra
   )
   assert.deepEqual(sponsorRes, { sent: true, messageId: 'msg-mock-1' })
   assert.equal(sentPayloads.length, 2)
-  assert.equal(sentPayloads[0].to, 'fnaticritesh2004@gmail.com')
+  assert.equal(sentPayloads[0].to, 'sender@example.com')
   assert.equal(sentPayloads[0].replyTo, 'team@acme.studio')
   assert.equal(sentPayloads[1].to, 'team@acme.studio')
-  assert.equal(sentPayloads[1].replyTo, 'fnaticritesh2004@gmail.com')
+  assert.equal(sentPayloads[1].replyTo, 'sender@example.com')
 })
