@@ -15,6 +15,7 @@ test('normalizeProductUrl accepts valid domains and blocks dangerous schemes', (
 })
 
 test('formatSponsorPrice formats whole INR and USD currencies cleanly', () => {
+  assert.equal(formatSponsorPrice(54900, 'INR'), '₹549')
   assert.equal(formatSponsorPrice(120000, 'INR'), '₹1,200')
   assert.equal(formatSponsorPrice(13300, 'USD'), '$133')
   assert.equal(formatSponsorPrice(4999, 'USD'), '$49.99')

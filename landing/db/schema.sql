@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS sponsors (
     CHECK (status IN ('pending_payment', 'paid', 'approved', 'rejected')),
   dodo_session_id TEXT,
   dodo_payment_id TEXT,
-  amount_cents INTEGER NOT NULL DEFAULT 120000,
+  amount_cents INTEGER NOT NULL DEFAULT 54900,
   currency TEXT NOT NULL DEFAULT 'INR',
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   paid_at TIMESTAMPTZ,
