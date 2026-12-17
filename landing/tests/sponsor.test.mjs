@@ -4,6 +4,13 @@ import test from 'node:test'
 import { getDodoConfig, verifyDodoWebhookSignature } from '../lib/dodoPayments.js'
 import { formatSponsorPrice, normalizeProductUrl, validateSponsorInput } from '../lib/sponsorConfig.js'
 import { createModerationToken, verifyModerationToken } from '../lib/sponsorDb.js'
+import {
+  buildSponsorAdminEmail,
+  buildSponsorApprovedEmail,
+  getGmailConfig,
+  sendSponsorAdminEmail,
+  sendSponsorApprovedEmail,
+} from '../lib/sponsorMailer.js'
 import { inspectImageBuffer, isTrustedR2LogoUrl } from '../lib/sponsorStorage.js'
 
 test('normalizeProductUrl accepts valid domains and blocks dangerous schemes', () => {
@@ -176,4 +183,122 @@ test('getDodoConfig selects live endpoint cleanly for dodo_live_ keys', () => {
   process.env.DODO_PAYMENTS_API_KEY = 'dodo_test_example_key'
   process.env.DODO_PAYMENTS_ENVIRONMENT = 'test'
   assert.equal(getDodoConfig().baseUrl, 'https://test.dodopayments.com')
+})
+
+test('getGmailConfig normalizes spaced app passwords and reports configured state', () => {
+  process.env.GMAIL_USER = ' fnaticritesh2004@gmail.com '
+  process.env.GMAIL_APP_PASSWORD = ' abcd efgh ijkl mnop '
+  process.env.SPONSOR_NOTIFY_EMAIL = ''
+  const cfg = getGmailConfig()
+  assert.equal(cfg.configured, true)
+  assert.equal(cfg.user, 'fnaticritesh2004@gmail.com')
+  assert.equal(cfg.pass, 'abcdefghijklmnop')
+  assert.equal(cfg.notifyEmail, 'fnaticritesh2004@gmail.com')
+
+  process.env.GMAIL_APP_PASSWORD = ''
+  assert.equal(getGmailConfig().configured, false)
+})
+
+test('sponsor email builders escape HTML/XSS, neutralize unsafe URLs, and format cleanly', () => {
+  const adminMail = buildSponsorAdminEmail({
+    sponsor: {
+      brandName: '<script>Acme</script>\r\nStudio',
+      productUrl: 'javascript:alert(1)',
+      description: 'Desc with "quotes" & <tags>',
+      email: 'founder@acme.studio',
+      logoUrl: 'https://pub.example.r2.dev/pending/123.png',
+      amountCents: 54900,
+      currency: 'INR',
+      dodoPaymentId: 'pay_123',
+      status: 'paid',
+    },
+    siteUrl: 'https://clip-desk-gamma.vercel.app',
+    approveUrl: 'https://clip-desk-gamma.vercel.app/api/sponsor/moderate?id=1&action=approve&token=abc',
+    rejectUrl: 'https://clip-desk-gamma.vercel.app/api/sponsor/moderate?id=1&action=reject&token=def',
+  })
+
+  assert.equal(adminMail.subject.includes('\r'), false)
+  assert.equal(adminMail.subject.includes('\n'), false)
+  assert.match(adminMail.subject, /₹549/)
+  assert.equal(adminMail.html.includes('<script>'), false)
+  assert.equal(adminMail.html.includes('javascript:alert(1)'), false)
+  assert.equal(adminMail.html.includes('"Segoe UI"'), false)
+  assert.match(adminMail.html, /&lt;script&gt;Acme&lt;\/script&gt;/)
+  assert.match(adminMail.html, /Approve &amp; publish/)
+  assert.match(adminMail.text, /Approve & publish:/)
+
+  const approvedMail = buildSponsorApprovedEmail({
+    sponsor: {
+      brandName: 'Acme Studio',
+      productUrl: 'https://acme.studio/',
+      description: 'Desktop utility.',
+      email: 'founder@acme.studio',
+      logoUrl: 'https://pub.example.r2.dev/pending/123.png',
+    },
+    siteUrl: 'https://clip-desk-gamma.vercel.app',
+  })
+  assert.equal(approvedMail.subject, 'Acme Studio is now live on Clipdesk')
+  assert.match(approvedMail.html, /https:\/\/clip-desk-gamma\.vercel\.app\/#sponsor/)
+  assert.match(approvedMail.text, /View it here: https:\/\/clip-desk-gamma\.vercel\.app\/#sponsor/)
+})
+
+test('sponsor mailers skip safely when unconfigured and dispatch cleanly via transport', async () => {
+  process.env.GMAIL_USER = 'fnaticritesh2004@gmail.com'
+  process.env.GMAIL_APP_PASSWORD = ''
+  const skipped = await sendSponsorAdminEmail({
+    sponsor: { brandName: 'Acme', amountCents: 54900, currency: 'INR' },
+  })
+  assert.deepEqual(skipped, { sent: false, reason: 'not_configured' })
+
+  const sentPayloads = []
+  const fakeTransport = {
+    async sendMail(payload) {
+      sentPayloads.push(payload)
+      return { messageId: 'msg-mock-1' }
+    },
+  }
+  const config = {
+    configured: true,
+    user: 'fnaticritesh2004@gmail.com',
+    pass: 'abcdefghijklmnop',
+    notifyEmail: 'fnaticritesh2004@gmail.com',
+  }
+
+  const adminRes = await sendSponsorAdminEmail(
+    {
+      sponsor: {
+        brandName: 'Acme',
+        productUrl: 'https://acme.studio/',
+        description: 'Windows utility',
+        email: 'team@acme.studio',
+        amountCents: 54900,
+        currency: 'INR',
+        status: 'paid',
+      },
+      siteUrl: 'https://clip-desk-gamma.vercel.app',
+      approveUrl: 'https://clip-desk-gamma.vercel.app/api/sponsor/moderate?id=1&action=approve&token=t',
+      rejectUrl: 'https://clip-desk-gamma.vercel.app/api/sponsor/moderate?id=1&action=reject&token=t2',
+    },
+    { transport: fakeTransport, config },
+  )
+  assert.deepEqual(adminRes, { sent: true, messageId: 'msg-mock-1' })
+
+  const sponsorRes = await sendSponsorApprovedEmail(
+    {
+      sponsor: {
+        brandName: 'Acme',
+        productUrl: 'https://acme.studio/',
+        description: 'Windows utility',
+        email: 'team@acme.studio',
+      },
+      siteUrl: 'https://clip-desk-gamma.vercel.app',
+    },
+    { transport: fakeTransport, config },
+  )
+  assert.deepEqual(sponsorRes, { sent: true, messageId: 'msg-mock-1' })
+  assert.equal(sentPayloads.length, 2)
+  assert.equal(sentPayloads[0].to, 'fnaticritesh2004@gmail.com')
+  assert.equal(sentPayloads[0].replyTo, 'team@acme.studio')
+  assert.equal(sentPayloads[1].to, 'team@acme.studio')
+  assert.equal(sentPayloads[1].replyTo, 'fnaticritesh2004@gmail.com')
 })

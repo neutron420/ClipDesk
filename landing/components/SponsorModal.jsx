@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { ImagePlus, Loader2, Upload, X } from 'lucide-react'
+import { ArrowRight, Check, CheckCircle2, ImagePlus, Loader2, Upload, X } from 'lucide-react'
 import {
   DEFAULT_SPONSOR_CURRENCY,
   DEFAULT_SPONSOR_PRICE_CENTS,
@@ -16,6 +16,12 @@ const ALLOWED_MIME = new Set([
   'image/webp',
   'image/svg+xml',
 ])
+
+function formatFileSize(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
 
 export function SponsorModal({
   isOpen,
@@ -163,7 +169,9 @@ export function SponsorModal({
         })
         const upData = await upRes.json().catch(() => ({}))
         if (!upRes.ok) {
-          throw new Error(upData.error || 'Logo upload failed. Check your R2 storage setup.')
+          const uploadErr = upData.error || 'Logo upload failed. Check your R2 storage setup.'
+          setFieldErrors((prev) => ({ ...prev, logo: uploadErr }))
+          throw new Error(uploadErr)
         }
         logoMeta = { logoUrl: upData.logoUrl, logoKey: upData.logoKey }
         setUploadedLogo(logoMeta)
@@ -246,15 +254,22 @@ export function SponsorModal({
 
             <label
               htmlFor={logoInputId}
-              className={'sponsor-dropzone' + (isDragging ? ' is-dragging' : '') + (fieldErrors.logo ? ' is-invalid' : '')}
+              className={
+                'sponsor-dropzone' +
+                (isDragging ? ' is-dragging' : '') +
+                (loadingStep === 'uploading' ? ' is-uploading' : '') +
+                (uploadedLogo ? ' is-uploaded' : '') +
+                (fieldErrors.logo ? ' is-invalid' : '')
+              }
               onDragOver={(e) => {
                 e.preventDefault()
-                if (!isDragging) setIsDragging(true)
+                if (!busy && !isDragging) setIsDragging(true)
               }}
               onDragLeave={() => setIsDragging(false)}
               onDrop={(e) => {
                 e.preventDefault()
                 setIsDragging(false)
+                if (busy) return
                 const file = e.dataTransfer?.files?.[0]
                 if (file) applySelectedLogo(file)
               }}
@@ -265,17 +280,58 @@ export function SponsorModal({
                 ) : (
                   <ImagePlus size={18} strokeWidth={1.75} aria-hidden="true" />
                 )}
+                {loadingStep === 'uploading' && (
+                  <span className="sponsor-logo-spinner" aria-hidden="true">
+                    <Loader2 size={16} strokeWidth={2.2} className="sponsor-spin" />
+                  </span>
+                )}
               </span>
               <span className="sponsor-drop-copy">
                 <strong>{logoFile ? logoFile.name : 'Upload brand logo'}</strong>
-                <span><Upload size={11} aria-hidden="true" /> Square icon · max 2 MB</span>
+                <span>
+                  {loadingStep === 'uploading' ? (
+                    <>
+                      <Loader2 size={11} className="sponsor-spin" aria-hidden="true" />
+                      Uploading logo to storage...
+                    </>
+                  ) : uploadedLogo ? (
+                    <>
+                      <CheckCircle2 size={11} className="sponsor-icon-ok" aria-hidden="true" />
+                      Logo uploaded · ready for checkout
+                    </>
+                  ) : logoFile ? (
+                    <>
+                      <Check size={11} className="sponsor-icon-ready" aria-hidden="true" />
+                      {formatFileSize(logoFile.size)} · Ready to upload
+                    </>
+                  ) : (
+                    <>
+                      <Upload size={11} aria-hidden="true" />
+                      Square icon · max 2 MB
+                    </>
+                  )}
+                </span>
               </span>
+              {loadingStep === 'uploading' ? (
+                <span className="sponsor-drop-pill sponsor-drop-pill--loading">
+                  <Loader2 size={11} className="sponsor-spin" aria-hidden="true" />
+                  Uploading
+                </span>
+              ) : uploadedLogo ? (
+                <span className="sponsor-drop-pill sponsor-drop-pill--done">
+                  <Check size={11} strokeWidth={2.4} aria-hidden="true" />
+                  Saved
+                </span>
+              ) : logoFile ? (
+                <span className="sponsor-drop-pill">Change</span>
+              ) : null}
             </label>
 
             <input
               id={logoInputId}
               name="logo"
               type="file"
+              disabled={busy}
               accept="image/png,image/jpeg,image/webp,image/svg+xml"
               className="visually-hidden"
               onChange={(e) => {
@@ -414,11 +470,14 @@ export function SponsorModal({
                 <span>
                   {loadingStep === 'uploading'
                     ? 'Uploading logo to R2...'
-                    : 'Connecting to Dodo Payments...'}
+                    : 'Opening Dodo Payments...'}
                 </span>
               </>
             ) : (
-              <span>Continue to payment ({priceLabel})</span>
+              <>
+                <span>Continue to payment ({priceLabel})</span>
+                <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
+              </>
             )}
           </button>
         </form>

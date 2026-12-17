@@ -5,6 +5,10 @@ import {
   getServerSponsorSettings,
   recordPaymentWebhook,
 } from '../../../lib/sponsorDb.js'
+import {
+  sendSponsorAdminEmail,
+  sendSponsorApprovedEmail,
+} from '../../../lib/sponsorMailer.js'
 
 const MAX_WEBHOOK_BYTES = 512 * 1024
 
@@ -12,6 +16,19 @@ export const config = {
   api: {
     bodyParser: false,
   },
+}
+
+function buildModerationLinks(siteUrl, sponsorId) {
+  if (!process.env.SPONSOR_ADMIN_SECRET || process.env.SPONSOR_ADMIN_SECRET.length < 16) {
+    return { approveUrl: null, rejectUrl: null }
+  }
+  const encodedId = encodeURIComponent(sponsorId)
+  const approveToken = createModerationToken(sponsorId, 'approve')
+  const rejectToken = createModerationToken(sponsorId, 'reject')
+  return {
+    approveUrl: `${siteUrl}/api/sponsor/moderate?id=${encodedId}&action=approve&token=${approveToken}`,
+    rejectUrl: `${siteUrl}/api/sponsor/moderate?id=${encodedId}&action=reject&token=${rejectToken}`,
+  }
 }
 
 export default async function handler(req, res) {
@@ -53,18 +70,48 @@ export default async function handler(req, res) {
       autoApprove: settings.autoApprove,
     })
 
-    if (!result.duplicate && result.sponsor && result.sponsor.status === 'paid' && process.env.SPONSOR_ADMIN_SECRET) {
+    let adminEmailSent = false
+    let sponsorEmailSent = false
+
+    if (!result.duplicate && result.sponsor) {
       const siteUrl = getRequestSiteUrl(req)
-      const approveToken = createModerationToken(result.sponsor.id, 'approve')
-      console.info(
-        `[Clipdesk Sponsor] Paid awaiting approval: ${result.sponsor.brandName} -> ${siteUrl}/api/sponsor/moderate?id=${encodeURIComponent(result.sponsor.id)}&action=approve&token=${approveToken}`,
-      )
+      const { approveUrl, rejectUrl } = buildModerationLinks(siteUrl, result.sponsor.id)
+
+      try {
+        const adminDelivery = await sendSponsorAdminEmail({
+          sponsor: result.sponsor,
+          siteUrl,
+          approveUrl,
+          rejectUrl,
+        })
+        adminEmailSent = adminDelivery.sent
+      } catch (mailErr) {
+        console.error('Sponsor admin email error:', mailErr?.message || mailErr)
+      }
+
+      if (result.sponsor.status === 'approved') {
+        try {
+          const sponsorDelivery = await sendSponsorApprovedEmail({
+            sponsor: result.sponsor,
+            siteUrl,
+          })
+          sponsorEmailSent = sponsorDelivery.sent
+        } catch (mailErr) {
+          console.error('Sponsor live email error:', mailErr?.message || mailErr)
+        }
+      } else if (!adminEmailSent && approveUrl) {
+        console.info(
+          `[Clipdesk Sponsor] Paid awaiting approval: ${result.sponsor.brandName} -> ${approveUrl}`,
+        )
+      }
     }
 
     return res.status(200).json({
       received: true,
       duplicate: result.duplicate,
       status: result.sponsor?.status || null,
+      adminEmailSent,
+      sponsorEmailSent,
     })
   } catch (err) {
     console.error('Sponsor webhook error:', err?.message || err)

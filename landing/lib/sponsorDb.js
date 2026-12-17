@@ -166,7 +166,17 @@ export async function recordPaymentWebhook({
           paid_at = COALESCE(paid_at, now()),
           approved_at = COALESCE(approved_at, ${approvedAt}::timestamptz)
         WHERE id = ${sponsorId}
-        RETURNING id, brand_name AS "brandName", product_url AS "productUrl", status
+        RETURNING
+          id,
+          brand_name AS "brandName",
+          product_url AS "productUrl",
+          description,
+          email,
+          logo_url AS "logoUrl",
+          amount_cents AS "amountCents",
+          currency,
+          dodo_payment_id AS "dodoPaymentId",
+          status
       `
     : await sql`
         UPDATE sponsors
@@ -176,7 +186,17 @@ export async function recordPaymentWebhook({
           paid_at = COALESCE(paid_at, now()),
           approved_at = COALESCE(approved_at, ${approvedAt}::timestamptz)
         WHERE dodo_session_id = ${sessionId}
-        RETURNING id, brand_name AS "brandName", product_url AS "productUrl", status
+        RETURNING
+          id,
+          brand_name AS "brandName",
+          product_url AS "productUrl",
+          description,
+          email,
+          logo_url AS "logoUrl",
+          amount_cents AS "amountCents",
+          currency,
+          dodo_payment_id AS "dodoPaymentId",
+          status
       `
 
   return { duplicate: false, sponsor: updated[0] || null }
@@ -190,12 +210,24 @@ export async function moderateSponsorStatus(sponsorId, action) {
   const nextStatus = action === 'approve' ? 'approved' : 'rejected'
   const approvedAt = action === 'approve' ? new Date().toISOString() : null
   const rows = await sql`
+    WITH prev AS (
+      SELECT status FROM sponsors WHERE id = ${sponsorId}
+    )
     UPDATE sponsors
     SET
       status = ${nextStatus},
       approved_at = COALESCE(approved_at, ${approvedAt}::timestamptz)
-    WHERE id = ${sponsorId}
-    RETURNING id, brand_name AS "brandName", status
+    FROM prev
+    WHERE sponsors.id = ${sponsorId}
+    RETURNING
+      sponsors.id,
+      sponsors.brand_name AS "brandName",
+      sponsors.product_url AS "productUrl",
+      sponsors.description,
+      sponsors.email,
+      sponsors.logo_url AS "logoUrl",
+      sponsors.status,
+      prev.status AS "previousStatus"
   `
   return rows[0] || null
 }

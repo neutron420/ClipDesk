@@ -1,12 +1,21 @@
-import { sendApiError } from '../../../lib/apiHelpers.js'
+import { escapeHtml, getRequestSiteUrl, sendApiError } from '../../../lib/apiHelpers.js'
 import { moderateSponsorStatus, verifyModerationToken } from '../../../lib/sponsorDb.js'
+import { sendSponsorApprovedEmail } from '../../../lib/sponsorMailer.js'
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+function renderModerationPage({ title, bodyHtml }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>${escapeHtml(title)}</title>
+</head>
+<body style="margin:0;padding:48px 16px;background:#f4f4f5;color:#18181b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <main style="max-width:440px;margin:0 auto;background:#ffffff;border:1px solid #e4e4e7;border-radius:14px;padding:28px;">
+    ${bodyHtml}
+  </main>
+</body>
+</html>`
 }
 
 export default async function handler(req, res) {
@@ -29,23 +38,25 @@ export default async function handler(req, res) {
       return res.status(403).send('Invalid or expired moderation signature.')
     }
 
+    const actionLabel = action === 'approve' ? 'Approve & publish' : 'Reject sponsor'
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
-    return res.status(200).send(`<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><title>Moderate Clipdesk Sponsor</title></head>
-<body style="font-family:system-ui,sans-serif;max-width:420px;margin:64px auto;padding:0 16px;color:#111114">
-  <h1 style="font-size:20px;margin:0 0 8px">Confirm ${escapeHtml(action)}</h1>
-  <p style="color:#6e6e73;font-size:14px;line-height:1.5">Confirm updating sponsor <code>${escapeHtml(sponsorId)}</code> to <strong>${escapeHtml(action === 'approve' ? 'approved' : 'rejected')}</strong>.</p>
-  <form method="POST" action="/api/sponsor/moderate">
-    <input type="hidden" name="id" value="${escapeHtml(sponsorId)}" />
-    <input type="hidden" name="action" value="${escapeHtml(action)}" />
-    <input type="hidden" name="token" value="${escapeHtml(token)}" />
-    <button type="submit" style="margin-top:12px;padding:10px 18px;border-radius:10px;border:0;background:#111114;color:#fff;font-size:14px;font-weight:600;cursor:pointer">
-      Confirm ${escapeHtml(action)}
-    </button>
-  </form>
-</body>
-</html>`)
+    return res.status(200).send(renderModerationPage({
+      title: 'Moderate Clipdesk Sponsor',
+      bodyHtml: `
+        <h1 style="font-size:18px;font-weight:600;margin:0 0 8px;">${escapeHtml(actionLabel)}</h1>
+        <p style="margin:0 0 18px;color:#52525b;font-size:14px;line-height:1.5;">
+          Confirm updating sponsor <code style="font-size:12px;color:#18181b;">${escapeHtml(sponsorId)}</code> to <strong>${escapeHtml(action === 'approve' ? 'approved' : 'rejected')}</strong>.
+        </p>
+        <form method="POST" action="/api/sponsor/moderate">
+          <input type="hidden" name="id" value="${escapeHtml(sponsorId)}" />
+          <input type="hidden" name="action" value="${escapeHtml(action)}" />
+          <input type="hidden" name="token" value="${escapeHtml(token)}" />
+          <button type="submit" style="padding:10px 18px;border-radius:9px;border:0;background:#18181b;color:#ffffff;font-size:13px;font-weight:600;cursor:pointer;">
+            ${escapeHtml(actionLabel)}
+          </button>
+        </form>
+      `,
+    }))
   }
 
   if (req.method !== 'POST') {
@@ -72,7 +83,45 @@ export default async function handler(req, res) {
       return res.status(404).json({ error: 'Sponsor record not found.' })
     }
 
-    return res.status(200).json({ ok: true, sponsor: updated })
+    let emailSent = false
+    if (updated.status === 'approved' && updated.previousStatus !== 'approved') {
+      try {
+        const delivery = await sendSponsorApprovedEmail({
+          sponsor: updated,
+          siteUrl: getRequestSiteUrl(req),
+        })
+        emailSent = delivery.sent
+      } catch (mailErr) {
+        console.error('Sponsor approval email error:', mailErr?.message || mailErr)
+      }
+    }
+
+    if (String(req.headers.accept || '').includes('text/html')) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      const statusSummary = updated.status === 'approved'
+        ? `${updated.brandName} is now live in the Sponsors section.`
+        : `${updated.brandName} has been marked as rejected.`
+      const emailNote = updated.status === 'approved'
+        ? (emailSent
+          ? ` A confirmation email was sent to ${updated.email}.`
+          : ' Confirmation email was skipped because Gmail SMTP is not configured.')
+        : ''
+
+      return res.status(200).send(renderModerationPage({
+        title: `${updated.brandName} — ${updated.status}`,
+        bodyHtml: `
+          <h1 style="font-size:18px;font-weight:600;margin:0 0 8px;">${escapeHtml(updated.status === 'approved' ? 'Sponsor published' : 'Sponsor rejected')}</h1>
+          <p style="margin:0 0 20px;color:#52525b;font-size:14px;line-height:1.5;">
+            ${escapeHtml(statusSummary)}${escapeHtml(emailNote)}
+          </p>
+          <a href="/#sponsor" style="display:inline-block;padding:10px 16px;border-radius:9px;background:#18181b;color:#ffffff;font-size:13px;font-weight:600;text-decoration:none;">
+            View Sponsors section
+          </a>
+        `,
+      }))
+    }
+
+    return res.status(200).json({ ok: true, sponsor: updated, emailSent })
   } catch (err) {
     return sendApiError(res, err, 'Moderation request failed.')
   }

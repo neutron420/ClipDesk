@@ -33,6 +33,15 @@ export function getRequestSiteUrl(req) {
   return `${proto}://${host}`
 }
 
+export function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
 export function sendApiError(res, err, fallbackMessage = 'Internal server error') {
   const status = Number.isInteger(err?.statusCode) ? err.statusCode : 500
   const message = status < 500 || err?.name === 'SponsorServiceConfigError'
