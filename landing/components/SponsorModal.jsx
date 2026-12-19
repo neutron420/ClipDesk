@@ -205,6 +205,9 @@ export function SponsorModal({
         }),
       })
       const data = await res.json().catch(() => ({}))
+      if (res.status === 503 && data?.code === 'LIVE_PAYMENTS_DISABLED') {
+        throw new Error('Sponsor payments aren’t available yet. You haven’t been charged.')
+      }
       if ((res.status === 400 || res.status === 409) && data?.error) {
         throw new Error(data.error)
       }

@@ -22,7 +22,7 @@ export function getDodoConfig() {
   }
 
   const isLive =
-    process.env.DODO_PAYMENTS_ENVIRONMENT === 'live' || apiKey.startsWith('dodo_live_')
+    process.env.DODO_PAYMENTS_ENVIRONMENT?.trim() === 'live' || apiKey.startsWith('dodo_live_')
 
   return {
     apiKey,
@@ -51,15 +51,19 @@ export async function createDodoCheckoutSession({ sponsorId, brandName, email, r
   })
 
   const payload = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    const err = new Error(payload?.message || payload?.error || 'Failed to create Dodo Payments checkout session.')
+  if (!response.ok || !URL.canParse(payload?.checkout_url) ||
+      new URL(payload.checkout_url).protocol !== 'https:') {
+    const err = new Error('Checkout provider did not return a usable checkout link.')
     err.statusCode = 502
-    throw err
-  }
-
-  if (!payload?.checkout_url) {
-    const err = new Error('No checkout_url returned from Dodo Payments.')
-    err.statusCode = 502
+    err.providerStatus = response.status
+    const code = payload?.code || payload?.error?.code
+    err.code = typeof code === 'string' && /^[a-z0-9_-]{1,60}$/i.test(code)
+      ? code : response.ok ? 'INVALID_CHECKOUT_URL' : 'CHECKOUT_REJECTED'
+    const reason = payload?.message || payload?.error?.message || payload?.error
+    if (!response.ok && typeof reason === 'string' && /live payments not enabled for merchant/i.test(reason)) {
+      err.code = 'LIVE_PAYMENTS_DISABLED'
+    }
+    err.requestId = response.headers.get('x-request-id')
     throw err
   }
 

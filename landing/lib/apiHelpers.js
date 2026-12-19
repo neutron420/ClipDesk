@@ -25,6 +25,19 @@ export async function readRawBody(req, maxBytes) {
 
 export function getRequestSiteUrl(req) {
   const configured = process.env.SITE_URL?.trim()?.replace(/\/+$/, '')
+  // Never use a local development URL or caller-controlled Host for Vercel callbacks.
+  if (process.env.VERCEL === '1') {
+    const deployed = process.env.VERCEL_PROJECT_PRODUCTION_URL || process.env.VERCEL_URL
+    for (const candidate of [configured, deployed && `https://${deployed}`]) {
+      if (!candidate || !URL.canParse(candidate)) continue
+      const url = new URL(candidate)
+      if (url.protocol === 'https:' && !url.username && !url.password &&
+          !/^(localhost|127\.|\[::1\]|0\.0\.0\.0)/i.test(url.hostname)) {
+        return url.origin
+      }
+    }
+    throw new Error('Missing public site URL')
+  }
   if (configured) return configured
   const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim()
   const host = String(req.headers['x-forwarded-host'] || req.headers.host || 'localhost:3080')

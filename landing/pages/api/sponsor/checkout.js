@@ -1,6 +1,6 @@
 import crypto from 'node:crypto'
 import { getRequestSiteUrl, sendApiError } from '../../../lib/apiHelpers.js'
-import { createDodoCheckoutSession } from '../../../lib/dodoPayments.js'
+import { createDodoCheckoutSession, getDodoConfig } from '../../../lib/dodoPayments.js'
 import { validateSponsorInput } from '../../../lib/sponsorConfig.js'
 import {
   attachDodoSession,
@@ -17,6 +17,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' })
   }
 
+  let stage = 'validation'
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {}
     const check = validateSponsorInput(body)
@@ -31,12 +32,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Please upload a valid brand logo before continuing.' })
     }
 
+    stage = 'configuration'
+    const siteUrl = getRequestSiteUrl(req)
+    getDodoConfig()
+    stage = 'capacity'
     const settings = getServerSponsorSettings()
     const occupied = await countOccupiedSlots()
     if (occupied >= settings.totalSlots) {
       return res.status(409).json({ error: 'All sponsor slots are currently filled.' })
     }
 
+    stage = 'insert'
     const sponsorId = crypto.randomUUID()
     await createPendingSponsor({
       id: sponsorId,
@@ -51,8 +57,8 @@ export default async function handler(req, res) {
       currency: settings.currency,
     })
 
-    const siteUrl = getRequestSiteUrl(req)
     try {
+      stage = 'checkout'
       const session = await createDodoCheckoutSession({
         sponsorId,
         brandName: check.data.brandName,
@@ -61,6 +67,7 @@ export default async function handler(req, res) {
       })
 
       if (session.sessionId) {
+        stage = 'save_session'
         await attachDodoSession(sponsorId, session.sessionId)
       }
 
@@ -70,7 +77,15 @@ export default async function handler(req, res) {
       throw checkoutErr
     }
   } catch (err) {
-    console.error('Sponsor checkout error:', err?.message || err)
+    console.error('Sponsor checkout error:', {
+      stage, code: err?.code || err?.name, status: err?.providerStatus, requestId: err?.requestId,
+    })
+    if (err?.code === 'LIVE_PAYMENTS_DISABLED') {
+      return res.status(503).json({ code: err.code, error: 'Sponsor payments are not available yet.' })
+    }
+    if (err?.name === 'SponsorServiceConfigError') {
+      return res.status(503).json({ error: 'Checkout is temporarily unavailable.' })
+    }
     return sendApiError(res, err, 'Failed to create checkout session.')
   }
 }
