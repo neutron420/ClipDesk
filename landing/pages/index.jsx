@@ -2,12 +2,13 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowRight, ArrowUpRight, Bookmark, Bell, CalendarDays, Check, CodeXml, Coffee, Gamepad2,
-  Inbox, Layers, LockKeyhole, Monitor, Music2, Plus, Timer,
+  ArrowRight, ArrowUpRight, Bookmark, Bell, CalendarDays, Check, ChevronRight, CodeXml, Coffee, Gamepad2,
+  Gauge, Hand, Inbox, Layers, ListChecks, LockKeyhole, MessageCircle, Monitor, Music2, Pause, Play, Plus, Timer,
 } from 'lucide-react'
 import { DOWNLOAD_URL, GithubIcon, REPO_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
 import { SponsorSection } from '../components/SponsorSection'
 import { SponsorSuccessModal } from '../components/SponsorSuccessModal'
+import { AgentName } from '../components/AgentName'
 import { CHANGELOG_RELEASES } from './changelog'
 
 const repo = REPO_URL
@@ -269,6 +270,118 @@ function Tour() {
   </section>
 }
 
+const agentHighlights = [
+  [ListChecks, 'See each step as it works'],
+  [Hand, 'Allow or deny from the notch'],
+  [MessageCircle, 'Reply without switching apps'],
+  [Gauge, 'Lines changed, tokens used'],
+]
+
+function AgentsSpotlight() {
+  const wrapRef = useRef(null)
+  const videoRef = useRef(null)
+  const [visible, setVisible] = useState(false)
+  const [playing, setPlaying] = useState(false)
+  const [shouldPlay, setShouldPlay] = useState(false)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setShouldPlay(!mq.matches)
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
+
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setVisible(true)
+      return
+    }
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), { threshold: 0.12 })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const v = videoRef.current
+    if (!v) return
+    if (visible && shouldPlay) {
+      v.play().catch(() => {})
+    } else {
+      v.pause()
+    }
+  }, [visible, shouldPlay])
+
+  function togglePlayback() {
+    const video = videoRef.current
+    if (!video) return
+    setShouldPlay(video.paused)
+    if (video.paused) video.play().catch(() => {})
+    else video.pause()
+  }
+
+  return (
+    <section id="ai-agents" aria-labelledby="ai-agents-title" className="spotlight-shell">
+      <article className="spotlight-card" data-reveal>
+        <div className="spotlight-copy">
+          <p className="feature-new">New</p>
+          <h2 id="ai-agents-title">
+            <span className="visually-hidden">Claude Code, Codex, and Antigravity.</span>
+            <span className="title-cycle" aria-hidden="true">
+              <AgentName agent="claude" suffix="." />
+              <AgentName agent="codex" suffix="." />
+              <AgentName agent="antigravity" suffix="." />
+            </span>
+            <br />
+            <span className="spotlight-h2-sub">Live in the notch.</span>
+          </h2>
+          <ul className="spotlight-points">
+            {agentHighlights.map(([Icon, text]) => (
+              <li key={text}>
+                <Icon size={18} strokeWidth={1.85} aria-hidden="true" />
+                <span>{text}</span>
+              </li>
+            ))}
+          </ul>
+          <Link href="/claude-code-notifications/" className="changelog-text-link spotlight-guide">
+            <span>How it works</span>
+            <ChevronRight size={15} strokeWidth={2.1} aria-hidden="true" />
+          </Link>
+        </div>
+        <div className="spotlight-media" ref={wrapRef}>
+          <div className="spotlight-shot">
+            <video
+              ref={videoRef}
+              src="/shots/claude-code-demo.mp4?v=meadow"
+              poster="/shots/claude-code-demo.webp?v=meadow"
+              onPlay={() => setPlaying(true)}
+              onPause={() => setPlaying(false)}
+              width={1280}
+              height={720}
+              loop
+              muted
+              playsInline
+              preload="none"
+              loading="lazy"
+              aria-label="Animated demo of Clipdesk showing Claude Code progress, command approval and a reply in the Windows notch"
+            />
+            <button
+              type="button"
+              className="video-toggle"
+              aria-label={playing ? 'Pause demo video' : 'Play demo video'}
+              onClick={togglePlayback}
+            >
+              {playing ? <Pause size={13} strokeWidth={2.4} aria-hidden="true" /> : <Play size={13} strokeWidth={2.4} aria-hidden="true" />}
+            </button>
+          </div>
+        </div>
+      </article>
+    </section>
+  )
+}
+
 export default function Home() {
   const latestRelease = CHANGELOG_RELEASES[0]
   const latestHighlights = latestRelease.groups.flatMap((g) => g.items).slice(0, 3)
@@ -294,6 +407,7 @@ export default function Home() {
     </Head>
     <main>
       <Hero/>
+      <AgentsSpotlight/>
       <div className="wrapper">
         <Tour/>
         <section id="features" className="band">

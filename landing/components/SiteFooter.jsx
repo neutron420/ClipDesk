@@ -149,7 +149,7 @@ export function SiteFooter() {
             <nav aria-labelledby="footer-workspace">
               <p id="footer-workspace" className="footer-heading">Workspace</p>
               <ul>
-                <li><Link href="/#tour">AI agents</Link></li>
+                <li><Link href="/claude-code-notifications/">AI agents</Link></li>
                 <li><Link href="/#tour">Keep Awake</Link></li>
                 <li><Link href="/#tour">File shelf</Link></li>
                 <li><Link href="/#tour">Bookmarks</Link></li>

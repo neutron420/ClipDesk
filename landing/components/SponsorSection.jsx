@@ -32,7 +32,7 @@ function SponsorTile({ sponsor, index, inView }) {
         href={sponsor.productUrl}
         target="_blank"
         rel="noopener noreferrer"
-        aria-label={`${sponsor.brandName} — Sponsor`}
+        aria-label={`${sponsor.brandName} Sponsor`}
         aria-describedby={tipId}
         className="sponsor-tile-trigger"
       >
@@ -63,7 +63,7 @@ function EmptySlotTile({ index, inView, priceLabel, onOpenModal }) {
       <button
         type="button"
         onClick={onOpenModal}
-        aria-label="Empty sponsor slot — Click to sponsor Clipdesk"
+        aria-label="Empty sponsor slot, click to sponsor Clipdesk"
         aria-describedby={tipId}
         className="sponsor-tile-trigger sponsor-tile-trigger--empty"
       >
@@ -133,8 +133,8 @@ export function SponsorSection({
     openSlotCount === 0
       ? `All ${totalSlots} sponsor slots are currently filled`
       : sponsors.length === 0
-        ? 'Slots are open — click any slot to add your logo'
-        : `${openSlotCount} of ${totalSlots} slots left — click any empty slot to add your logo`
+        ? 'Slots are open, click any slot to add your logo'
+        : `${openSlotCount} of ${totalSlots} slots left, click any empty slot to add your logo`
 
   return (
     <>
