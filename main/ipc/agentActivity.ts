@@ -428,15 +428,18 @@ function spawnCli(cli: string, args: string[], cwd: string) {
   return spawn(cli, args, { cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
 }
 
+export function resumeCliArgs(agent: AgentKind, sessionId: string, text: string): { args: string[]; stdin?: string } {
+  if (agent === 'claude') return { args: ['--resume', sessionId, '-p'], stdin: text }
+  if (agent === 'codex') return { args: ['exec', 'resume', sessionId, '-'], stdin: text }
+  if (agent === 'grok') return { args: ['--resume', sessionId, '-p'], stdin: text }
+  if (agent === 'devin') return { args: ['--resume', sessionId, '-p'], stdin: text }
+  return { args: ['--conversation', sessionId, '--disable-slash-commands', '--print=' + text] }
+}
+
 function resumeCli(s: Session, text: string) {
   const cli = executables[s.agent]
   if (!cli || !/^[A-Z]:[\\/]/i.test(s.cwd) || !fs.existsSync(s.cwd)) throw new Error('Open ' + s.label + ' to reply.')
-  const args =
-    s.agent === 'claude' ? ['--resume', s.sessionId, '-p']
-      : s.agent === 'codex' ? ['exec', 'resume', s.sessionId, '-']
-        : s.agent === 'grok' ? ['--resume', s.sessionId, '-p']
-          : s.agent === 'devin' ? ['--resume', s.sessionId, '-p']
-            : ['--conversation', s.sessionId, '--disable-slash-commands', '--print']
+  const { args, stdin } = resumeCliArgs(s.agent, s.sessionId, text)
   const child = spawnCli(cli, args, s.cwd)
   resuming.add(s.id)
   const finish = (failed: boolean) => {
@@ -447,11 +450,15 @@ function resumeCli(s: Session, text: string) {
   child.on('error', () => finish(true))
   child.on('close', code => finish(code !== 0))
   child.stdin.on('error', () => finish(true))
-  child.stdin.end(text)
+  if (stdin !== undefined) child.stdin.end(stdin)
+  else child.stdin.end()
 }
 
 export function registerAgentActivityIpc() {
   snapshot.installed = agents.filter(installed)
+  for (const kind of snapshot.installed) {
+    try { configureAgent(kind, true) } catch { /* Keep startup resilient if a user config file is locked. */ }
+  }
   executables.claude = findCli('claude.exe', 'claude.cmd')
   executables.codex = findCli('codex.exe', 'codex.cmd')
   executables.grok = findCli('grok.exe', 'grok.cmd')

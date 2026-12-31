@@ -1,4 +1,5 @@
 import { app } from 'electron'
+import { execFileSync } from 'child_process'
 import { randomUUID } from 'crypto'
 import fs from 'fs'
 import net from 'net'
@@ -30,7 +31,33 @@ function readConfig(file: string) {
 }
 
 function isOurs(entry: any) {
-  return typeof entry?.command === 'string' && entry.command.includes('/ClipdeskAgentHook.exe" clipdesk-agents-')
+  return typeof entry?.command === 'string' && /[\\/]ClipdeskAgentHook\.exe(?:"|\s)+clipdesk-agents-/i.test(entry.command)
+}
+
+/**
+ * Formats the hook executable path without quotes whenever possible.
+ * Go-based Windows runners (such as `agy`) invoke hooks via `cmd /c` and escape `"`,
+ * which breaks quoted paths containing spaces unless resolved to an 8.3 short path.
+ */
+export function hookExecutableArg(target: string): string {
+  const normalized = target.replace(/\\/g, '/')
+  if (!/\s/.test(normalized)) return normalized
+  if (process.platform === 'win32') {
+    try {
+      const dir = path.dirname(target)
+      const shortDir = execFileSync('cmd.exe', ['/d', '/c', 'for %I in (.) do @echo %~sI'], {
+        cwd: dir,
+        encoding: 'utf8',
+        windowsHide: true,
+        timeout: 3000,
+      }).trim()
+      if (shortDir && !/\s/.test(shortDir) && fs.existsSync(shortDir)) {
+        const candidate = path.join(shortDir, path.basename(target)).replace(/\\/g, '/')
+        if (!/\s/.test(candidate)) return candidate
+      }
+    } catch { /* Fall back to quoted path when 8.3 names are disabled. */ }
+  }
+  return '"' + normalized + '"'
 }
 
 // Only touch our own entries. Keep the user's matchers, handlers and settings.
@@ -47,7 +74,7 @@ export function configureAgent(kind: AgentKind, enabled: boolean) {
     if (!source) throw new Error('Build the Clipdesk agent helper first')
     if (!fs.existsSync(target) || !fs.readFileSync(source).equals(fs.readFileSync(target))) fs.copyFileSync(source, target)
   }
-  const command = '"' + target.replace(/\\/g, '/') + '" ' + pipeName() + ' ' + kind
+  const command = hookExecutableArg(target) + ' ' + pipeName() + ' ' + kind
   const handler = { type: 'command', command, timeout: 310 }
   if (kind === 'antigravity') {
     if (data[name] && !isOurs(data[name]?.Stop?.[0])) throw new Error('Another hook uses this name')

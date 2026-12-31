@@ -135,6 +135,14 @@ test('Agent session parser handles Antigravity tags, Codex/Claude transcripts, d
     const agTargets = activity.agentWindowTargets('antigravity')
     assert.equal(agTargets.ownProcesses.includes('Antigravity IDE'), true)
     assert.equal(agTargets.hostProcesses.includes('WindowsTerminal'), true)
+
+    // 8. agy resume passes prompt via --print= while other CLIs keep stdin, and hook paths stay unquoted when possible
+    const agyCmd = activity.resumeCliArgs('antigravity', 'conv-1', 'continue work')
+    assert.deepEqual(agyCmd, { args: ['--conversation', 'conv-1', '--disable-slash-commands', '--print=continue work'] })
+    const claudeCmd = activity.resumeCliArgs('claude', 'c-1', 'run tests')
+    assert.deepEqual(claudeCmd, { args: ['--resume', 'c-1', '-p'], stdin: 'run tests' })
+    const bridge = await h.load('main/agentBridge.ts')
+    assert.equal(bridge.hookExecutableArg('C:/Clipdesk/ClipdeskAgentHook.exe'), 'C:/Clipdesk/ClipdeskAgentHook.exe')
   } finally {
     h.cleanup()
   }
