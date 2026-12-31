@@ -180,7 +180,7 @@ internal static class ClipdeskCli
         [FieldOffset(4)] public KEY_EVENT_RECORD KeyEvent;
     }
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    [StructLayout(LayoutKind.Sequential)]
     private struct KEY_EVENT_RECORD
     {
         public int bKeyDown;
@@ -191,6 +191,37 @@ internal static class ClipdeskCli
         public uint dwControlKeyState;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct PROCESS_BASIC_INFORMATION
+    {
+        public IntPtr Reserved1;
+        public IntPtr PebBaseAddress;
+        public IntPtr Reserved2_0;
+        public IntPtr Reserved2_1;
+        public IntPtr UniqueProcessId;
+        public IntPtr Reserved3;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UNICODE_STRING
+    {
+        public ushort Length;
+        public ushort MaximumLength;
+        public IntPtr Buffer;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(uint dwDesiredAccess, bool bInheritHandle, int dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ReadProcessMemory(IntPtr hProcess, IntPtr lpBaseAddress, byte[] lpBuffer, int dwSize, out int lpNumberOfBytesRead);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool IsWow64Process(IntPtr hProcess, out bool wow64Process);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr processHandle, int processInformationClass, ref PROCESS_BASIC_INFORMATION processInformation, int processInformationLength, out int returnLength);
+
     private static readonly object InputLock = new object();
     private static volatile bool _running = true;
     private static IntPtr _pipeInWrite = IntPtr.Zero;
@@ -200,6 +231,10 @@ internal static class ClipdeskCli
         if (args.Length == 2 && args[0] == "--inject")
         {
             return InjectIntoConsole(args[1]);
+        }
+        if (args.Length >= 2 && args[0] == "--probe-consoles")
+        {
+            return ProbeConsoles(args);
         }
         if (args.Length == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help")
         {
@@ -407,7 +442,7 @@ internal static class ClipdeskCli
         int pid;
         if (!int.TryParse(pidArg, out pid) || pid <= 0) return 1;
         Console.InputEncoding = new UTF8Encoding(false);
-        var raw = Console.In.ReadToEnd();
+        var raw = Console.In.ReadToEnd().TrimStart('\uFEFF');
         if (String.IsNullOrEmpty(raw)) return 1;
         var normalized = raw.Replace("\r\n", "\n").Replace("\r", "\n");
 
@@ -438,6 +473,58 @@ internal static class ClipdeskCli
             CloseHandle(hConIn);
             FreeConsole();
         }
+    }
+
+    private static string TryGetProcessCwd(int pid)
+    {
+        if (IntPtr.Size != 8) return "";
+        var hProcess = OpenProcess(0x0410u, false, pid);
+        if (hProcess == IntPtr.Zero) return "";
+        try
+        {
+            bool isWow64;
+            if (IsWow64Process(hProcess, out isWow64) && isWow64) return "";
+            var pbi = new PROCESS_BASIC_INFORMATION();
+            int retLen;
+            if (NtQueryInformationProcess(hProcess, 0, ref pbi, Marshal.SizeOf(typeof(PROCESS_BASIC_INFORMATION)), out retLen) != 0 || pbi.PebBaseAddress == IntPtr.Zero) return "";
+            var ptrBuf = new byte[8];
+            int read;
+            if (!ReadProcessMemory(hProcess, new IntPtr(pbi.PebBaseAddress.ToInt64() + 0x20), ptrBuf, ptrBuf.Length, out read)) return "";
+            var procParams = new IntPtr(BitConverter.ToInt64(ptrBuf, 0));
+            if (procParams == IntPtr.Zero) return "";
+            var usBuf = new byte[Marshal.SizeOf(typeof(UNICODE_STRING))];
+            if (!ReadProcessMemory(hProcess, new IntPtr(procParams.ToInt64() + 0x38), usBuf, usBuf.Length, out read)) return "";
+            ushort len = BitConverter.ToUInt16(usBuf, 0);
+            var strPtr = new IntPtr(BitConverter.ToInt64(usBuf, 8));
+            if (len == 0 || len > 4096 || strPtr == IntPtr.Zero) return "";
+            var strBuf = new byte[len];
+            if (!ReadProcessMemory(hProcess, strPtr, strBuf, len, out read) || read <= 0) return "";
+            return Encoding.Unicode.GetString(strBuf, 0, read).Replace("\r", "").Replace("\n", "").Replace("|", "");
+        }
+        catch { return ""; }
+        finally { CloseHandle(hProcess); }
+    }
+
+    private static int ProbeConsoles(string[] args)
+    {
+        var valid = new List<string>();
+        for (int i = 1; i < args.Length; i++)
+        {
+            int pid;
+            if (!int.TryParse(args[i], out pid) || pid <= 0) continue;
+            FreeConsole();
+            if (!AttachConsole(pid)) continue;
+            var hConIn = CreateFileW("CONIN$", 0xC0000000u, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (hConIn != INVALID_HANDLE_VALUE)
+            {
+                uint mode;
+                if (GetConsoleMode(hConIn, out mode)) valid.Add(pid + "|" + TryGetProcessCwd(pid));
+                CloseHandle(hConIn);
+            }
+            FreeConsole();
+        }
+        foreach (var line in valid) Console.WriteLine(line);
+        return 0;
     }
 
     private static void PrintUsage()

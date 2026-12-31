@@ -146,17 +146,22 @@ const ANCESTOR_EXES: Record<AgentKind, Set<string>> = {
   devin: new Set(['devin.exe', 'devin']),
 }
 
-export function pickCliAncestor(kind: AgentKind, rawPids: string): number | undefined {
+export function pickCliAncestors(kind: AgentKind, rawPids: string): number[] {
   const allowed = ANCESTOR_EXES[kind]
-  if (!allowed || !rawPids) return undefined
+  if (!allowed || !rawPids) return []
+  const result: number[] = []
   for (const part of rawPids.split(',')) {
     const colon = part.indexOf(':')
     if (colon <= 0) continue
     const pid = Number.parseInt(part.slice(0, colon), 10)
     const exeName = part.slice(colon + 1).trim().toLowerCase()
-    if (Number.isInteger(pid) && pid > 0 && allowed.has(exeName)) return pid
+    if (Number.isInteger(pid) && pid > 0 && allowed.has(exeName) && !result.includes(pid)) result.push(pid)
   }
-  return undefined
+  return result
+}
+
+export function pickCliAncestor(kind: AgentKind, rawPids: string): number | undefined {
+  return pickCliAncestors(kind, rawPids)[0]
 }
 
 export const questions = new Map<string, Pending>()
@@ -202,6 +207,28 @@ export function resolveCliHelperExe(): string | undefined {
   return app.isPackaged
     ? path.join(process.resourcesPath, 'cli', cliExe)
     : [app.getAppPath(), process.cwd()].map(base => path.join(base, 'native', 'cli', cliExe)).find(p => fs.existsSync(p))
+}
+
+export function probeConsolePids(pids: number[]): Promise<Map<number, string>> {
+  const unique = [...new Set(pids.filter(pid => Number.isInteger(pid) && pid > 0))]
+  if (process.platform !== 'win32' || !unique.length) return Promise.resolve(new Map())
+  const helper = resolveCliHelperExe()
+  if (!helper || !fs.existsSync(helper)) return Promise.resolve(new Map())
+  return new Promise<Map<number, string>>(resolve => {
+    execFile(helper, ['--probe-consoles', ...unique.map(String)], { windowsHide: true, timeout: 4000 }, (error, stdout) => {
+      if (error || !stdout) return resolve(new Map())
+      const valid = new Map<number, string>()
+      for (const rawLine of stdout.split(/\r?\n/)) {
+        const line = rawLine.trim()
+        if (!line) continue
+        const sep = line.indexOf('|')
+        const pid = Number.parseInt(sep > 0 ? line.slice(0, sep) : line, 10)
+        const cwd = sep > 0 ? line.slice(sep + 1).trim() : ''
+        if (Number.isInteger(pid) && pid > 0) valid.set(pid, cwd)
+      }
+      resolve(valid)
+    })
+  })
 }
 
 export function injectConsoleInput(pid: number, text: string): Promise<boolean> {
@@ -283,6 +310,7 @@ export function startBridge(
   ask: () => boolean,
   changed: () => void,
   resume: (session: Session, text: string) => boolean,
+  findPid?: (session: Session) => number | undefined,
 ) {
   if (server) return
   server = net.createServer(socket => {
@@ -332,9 +360,23 @@ export function startBridge(
         const id = session.id
         connections.set(id, session.cwd)
         if (hookPtyId && /^[a-f0-9-]{8,64}$/i.test(hookPtyId)) linkPty(hookPtyId, id)
-        if (hookPids) {
-          const cliPid = pickCliAncestor(kind, hookPids)
-          if (cliPid) sessionPids.set(id, cliPid)
+        const hookCandidates = pickCliAncestors(kind, hookPids)
+        if (hookCandidates.length) {
+          void probeConsolePids(hookCandidates).then(valid => {
+            const matched = hookCandidates.find(pid => valid.has(pid))
+            if (matched) {
+              if (sessionPids.get(id) !== matched) {
+                sessionPids.set(id, matched)
+                changed()
+              }
+              return
+            }
+            const existing = sessionPids.get(id)
+            if (existing && hookCandidates.includes(existing)) {
+              sessionPids.delete(id)
+              changed()
+            }
+          })
         }
         const queued = messages.get(id)
         if (event === 'UserPromptSubmit' || event === 'SessionStart') messages.delete(id)
@@ -363,17 +405,24 @@ export function startBridge(
           socket.setTimeout(10000)
           const ptyId = sessionToPty.get(id)
           const ptyDelivered = Boolean(ptyId && sendToPty(ptyId, queued.text))
-          const pid = sessionPids.get(id)
+          let pid = sessionPids.get(id) ?? findPid?.(session)
+          if (!ptyDelivered && !pid && hookCandidates.length) {
+            const probed = await probeConsolePids(hookCandidates)
+            pid = hookCandidates.find(candidate => probed.has(candidate))
+            if (pid) sessionPids.set(id, pid)
+          }
           session.status = 'completed'
           session.updatedAt = Date.now()
           if (!ptyDelivered && pid) {
             // Release Stop first so the CLI returns to its live prompt before key events arrive.
             finish()
+            const targetPid = pid
             const deliveryTimer = setTimeout(() => {
               stopTimers.delete(deliveryTimer)
               if (messages.get(id) !== queued) return
-              void injectConsoleInput(pid, queued.text).then(delivered => {
+              void injectConsoleInput(targetPid, queued.text).then(delivered => {
                 if (messages.get(id) !== queued) return
+                if (!delivered && sessionPids.get(id) === targetPid) sessionPids.delete(id)
                 applyOutcome(delivered)
                 session.updatedAt = Date.now()
                 changed()

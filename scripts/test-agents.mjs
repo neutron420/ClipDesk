@@ -215,6 +215,16 @@ test('Simultaneous sessions, incremental transcripts and local hook round trips'
       rawChild.on('exit', code => resolve(code))
     })
     const codexPty = await until(() => [...bridge.ptys.values()].find(p => p.agent === 'codex' && p.pid > 0))
+    const headless = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], {
+      detached: true,
+      windowsHide: true,
+      stdio: 'ignore',
+    })
+    t.after(() => { try { headless.kill() } catch {} })
+    const probed = await bridge.probeConsolePids([codexPty.pid, headless.pid])
+    assert.equal(probed.has(codexPty.pid), true)
+    assert.equal(probed.has(headless.pid), false)
+    try { headless.kill() } catch {}
     const injected = await bridge.injectConsoleInput(codexPty.pid, 'zero-wrapper-ok')
     assert.equal(injected, true)
     assert.equal(await rawExit, 0)

@@ -14,6 +14,7 @@ import {
   injectConsoleInput,
   installed,
   messages,
+  probeConsolePids,
   ptyToSession,
   ptys,
   questions,
@@ -230,7 +231,7 @@ const AGENT_SHORT_LABELS: Record<AgentKind, string> = {
 
 const isAntigravityCli = (id: string) => Boolean(cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep))
 
-let scannedCliPids: Partial<Record<AgentKind, Array<{ pid: number; cmd: string }>>> = {}
+let scannedCliPids: Partial<Record<AgentKind, Array<{ pid: number; cmd: string; cwd: string }>>> = {}
 let lastPidScan = 0
 let scanningPids = false
 
@@ -241,6 +242,30 @@ function isPidAlive(pid: number): boolean {
   } catch (err: any) {
     return err?.code === 'EPERM'
   }
+}
+
+export function isInteractiveCliProcess(procName: string, cmd: string): AgentKind | undefined {
+  if (procName === 'agy.exe') {
+    if (/--hub\b|--app_data_dir=antigravity\b|--print\b|\s-p\b/i.test(cmd)) return undefined
+    return 'antigravity'
+  }
+  if (procName === 'codex.exe') {
+    if (/\b(?:exec\s+resume|app-server|mcp-server|login|logout|completion)\b|--managed-daemon\b|\bpid-update-loop\b/i.test(cmd)) return undefined
+    return 'codex'
+  }
+  if (procName === 'devin.exe') {
+    if (/\s-p\b|--print\b|\bapp-server\b|\bdaemon\b/i.test(cmd)) return undefined
+    return 'devin'
+  }
+  if (procName === 'claude.exe') {
+    if (/\s-p\b|--print\b|\bmcp\b/i.test(cmd)) return undefined
+    return 'claude'
+  }
+  if (procName === 'grok.exe') {
+    if (/\s-p\b|--print\b|\bapp-server\b|\bdaemon\b/i.test(cmd)) return undefined
+    return 'grok'
+  }
+  return undefined
 }
 
 function refreshCliPids() {
@@ -261,43 +286,38 @@ function refreshCliPids() {
   ].join('\n')
   execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
     { windowsHide: true, timeout: 4000 },
-    (err, stdout) => {
-      scanningPids = false
-      if (err) return
-      const next: Partial<Record<AgentKind, Array<{ pid: number; cmd: string }>>> = {}
-      for (const rawLine of stdout.split(/\r?\n/)) {
-        const line = rawLine.trim()
-        if (!line) continue
-        const p1 = line.indexOf('|')
-        const p2 = line.indexOf('|', p1 + 1)
-        if (p1 <= 0 || p2 <= p1) continue
-        const procName = line.slice(0, p1).toLowerCase()
-        const pid = Number.parseInt(line.slice(p1 + 1, p2), 10)
-        const cmd = line.slice(p2 + 1)
-        if (!Number.isInteger(pid) || pid <= 0) continue
-        if (procName === 'agy.exe') {
-          if (/--hub\b|--app_data_dir=antigravity\b|--print\b|\s-p\b/i.test(cmd)) continue
-          ;(next.antigravity ??= []).push({ pid, cmd })
-        } else if (procName === 'codex.exe') {
-          if (/\bexec\s+resume\b/i.test(cmd)) continue
-          ;(next.codex ??= []).push({ pid, cmd })
-        } else if (procName === 'devin.exe') {
-          if (/\s-p\b|--print\b/i.test(cmd)) continue
-          ;(next.devin ??= []).push({ pid, cmd })
-        } else if (procName === 'claude.exe') {
-          if (/\s-p\b|--print\b/i.test(cmd)) continue
-          ;(next.claude ??= []).push({ pid, cmd })
-        } else if (procName === 'grok.exe') {
-          if (/\s-p\b|--print\b/i.test(cmd)) continue
-          ;(next.grok ??= []).push({ pid, cmd })
+    async (err, stdout) => {
+      try {
+        if (err) return
+        const raw: Array<{ kind: AgentKind; pid: number; cmd: string }> = []
+        for (const rawLine of stdout.split(/\r?\n/)) {
+          const line = rawLine.trim()
+          if (!line) continue
+          const p1 = line.indexOf('|')
+          const p2 = line.indexOf('|', p1 + 1)
+          if (p1 <= 0 || p2 <= p1) continue
+          const procName = line.slice(0, p1).toLowerCase()
+          const pid = Number.parseInt(line.slice(p1 + 1, p2), 10)
+          const cmd = line.slice(p2 + 1)
+          if (!Number.isInteger(pid) || pid <= 0) continue
+          const kind = isInteractiveCliProcess(procName, cmd)
+          if (kind) raw.push({ kind, pid, cmd })
         }
+        const valid = raw.length ? await probeConsolePids(raw.map(r => r.pid)) : new Map<number, string>()
+        const next: Partial<Record<AgentKind, Array<{ pid: number; cmd: string; cwd: string }>>> = {}
+        for (const item of raw) {
+          const cwd = valid.get(item.pid)
+          if (cwd !== undefined) (next[item.kind] ??= []).push({ pid: item.pid, cmd: item.cmd, cwd })
+        }
+        scannedCliPids = next
+        publish()
+      } finally {
+        scanningPids = false
       }
-      scannedCliPids = next
-      publish()
     })
 }
 
-function findConsolePidForSession(agent: AgentKind, id: string, sessionId: string, project: string): number | undefined {
+function findConsolePidForSession(agent: AgentKind, id: string, sessionId: string, project: string, cwd = ''): number | undefined {
   if (id.startsWith('pty:')) return undefined
   if (agent === 'antigravity' && !isAntigravityCli(id)) return undefined
   const hookPid = sessionPids.get(id)
@@ -310,6 +330,17 @@ function findConsolePidForSession(agent: AgentKind, id: string, sessionId: strin
   if (sessionId) {
     const byId = candidates.find(entry => entry.cmd.includes(sessionId))
     if (byId) return byId.pid
+  }
+  const targetCwd = normCwd(cwd)
+  if (targetCwd) {
+    const byCwd = candidates.filter(entry => {
+      const entryCwd = normCwd(entry.cwd)
+      return entryCwd === targetCwd || entry.cmd.toLowerCase().includes(targetCwd)
+    })
+    if (byCwd.length === 1) return byCwd[0].pid
+    if (byCwd.length > 1) return undefined
+    // If every candidate has a readable CWD and none matched targetCwd, avoid cross-project injection.
+    if (candidates.every(entry => Boolean(normCwd(entry.cwd)))) return undefined
   }
   if (candidates.length === 1) return candidates[0].pid
   if (project) {
@@ -337,6 +368,22 @@ function findPtyIdForSession(agent: AgentKind, id: string, cwd: string): string 
   return undefined
 }
 
+function canResumeSession(agent: AgentKind, id: string, sessionId: string, cwd: string): boolean {
+  const resumableKind =
+    agent === 'claude' ||
+    agent === 'codex' ||
+    agent === 'grok' ||
+    agent === 'devin' ||
+    isAntigravityCli(id)
+  return Boolean(
+    resumableKind &&
+    executables[agent] &&
+    cwd &&
+    /^[\w-]{1,128}$/.test(sessionId) &&
+    (agent !== 'claude' && agent !== 'grok' && agent !== 'antigravity' || snapshot.installed.includes(agent)),
+  )
+}
+
 function publish() {
   const now = Date.now()
   const visible: AgentActivity[] = []
@@ -357,27 +404,12 @@ function publish() {
     }
     item.connected = connections.has(id)
     const matchedPty = findPtyIdForSession(item.agent, id, cwd)
-    const injectPid = matchedPty ? undefined : findConsolePidForSession(item.agent, id, sessionId, item.project ?? '')
+    const injectPid = matchedPty ? undefined : findConsolePidForSession(item.agent, id, sessionId, item.project ?? '', cwd)
     if (matchedPty || injectPid) {
       if (matchedPty) boundPtys.add(matchedPty)
       item.pty = true
     }
-    const antigravityCli = item.agent === 'antigravity' && cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep)
-    const resumableKind =
-      item.agent === 'claude' ||
-      item.agent === 'codex' ||
-      item.agent === 'grok' ||
-      item.agent === 'devin' ||
-      antigravityCli
-    item.canResume = Boolean(
-      !item.pty &&
-      resumableKind &&
-      executables[item.agent] &&
-      cwd &&
-      /^[\w-]{1,128}$/.test(sessionId) &&
-      item.status !== 'working' &&
-      (item.agent !== 'claude' && item.agent !== 'grok' && item.agent !== 'antigravity' || snapshot.installed.includes(item.agent)),
-    )
+    item.canResume = !item.pty && item.status !== 'working' && canResumeSession(item.agent, id, sessionId, cwd)
     if (resuming.has(id) && !q) { item.status = 'working'; item.canResume = false }
     if (q || item.prompt || item.actions.length || item.answer || item.commentary || item.pending || item.pty) visible.push(item)
   }
@@ -653,7 +685,7 @@ export function registerAgentActivityIpc() {
     } catch {
       return false
     }
-  })
+  }, s => findConsolePidForSession(s.agent, s.id, s.sessionId, s.project ?? '', s.cwd))
   ipcMain.handle('agent:get', () => snapshot)
   ipcMain.handle('agent:configure', (_, kind: AgentKind, on: boolean) => {
     configureAgent(kind, on)
@@ -695,17 +727,27 @@ export function registerAgentActivityIpc() {
     if (expectedStart !== startedAt || messages.has(id) || resuming.has(id)) throw new Error('Session changed. Check your message.')
     if (s) s.notice = undefined
     const ptyId = findPtyIdForSession(item.agent, id, s?.cwd ?? ptyEntry?.cwd ?? '')
-    const injectPid = ptyId ? undefined : findConsolePidForSession(item.agent, id, s?.sessionId ?? '', item.project ?? '')
+    const injectPid = ptyId ? undefined : findConsolePidForSession(item.agent, id, s?.sessionId ?? '', item.project ?? '', s?.cwd ?? ptyEntry?.cwd ?? '')
+    const canResumeFallback = Boolean(s && !ptyId && canResumeSession(s.agent, id, s.sessionId, s.cwd))
     if (item.status === 'working' && connections.has(id)) {
       messages.set(id, { text: trimmed, expires: Date.now() + 1800000, turnId: s?.turnId ?? '' })
     } else if (ptyId && sendToPty(ptyId, trimmed)) {
       if (s) s.notice = undefined
     } else if (injectPid && await injectConsoleInput(injectPid, trimmed)) {
       if (s) s.notice = undefined
-    } else if (s && item.canResume) {
-      if (injectPid) sessionPids.delete(id)
+    } else if (canResumeFallback && s) {
+      if (injectPid) {
+        sessionPids.delete(id)
+        const list = scannedCliPids[item.agent]
+        if (list) scannedCliPids[item.agent] = list.filter(entry => entry.pid !== injectPid)
+      }
       resumeCli(s, trimmed)
     } else if (s) {
+      if (injectPid) {
+        sessionPids.delete(id)
+        const list = scannedCliPids[item.agent]
+        if (list) scannedCliPids[item.agent] = list.filter(entry => entry.pid !== injectPid)
+      }
       clipboard.writeText(trimmed)
       s.notice = 'Copied reply to clipboard. Press Ctrl+V in ' + s.label + '.'
       refreshCliPids()

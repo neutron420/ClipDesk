@@ -144,8 +144,13 @@ test('Agent session parser handles Antigravity tags, Codex/Claude transcripts, d
     const bridge = await h.load('main/agentBridge.ts')
     assert.equal(bridge.hookExecutableArg('C:/Clipdesk/ClipdeskAgentHook.exe'), 'C:/Clipdesk/ClipdeskAgentHook.exe')
     assert.equal(bridge.pickCliAncestor('antigravity', '100:cmd.exe,17596:agy.exe,25720:pwsh.exe'), 17596)
+    assert.deepEqual(bridge.pickCliAncestors('claude', '200:cmd.exe,300:claude.exe,400:node.exe'), [300, 400])
     assert.equal(bridge.pickCliAncestor('claude', '200:cmd.exe,300:node.exe'), 300)
     assert.equal(bridge.pickCliAncestor('antigravity', '500:Antigravity IDE.exe'), undefined)
+    assert.equal(activity.isInteractiveCliProcess('codex.exe', '"C:\\Codex\\codex.exe" resume --last'), 'codex')
+    assert.equal(activity.isInteractiveCliProcess('codex.exe', '"\\\\?\\C:\\.codex\\codex.exe" app-server --listen unix:// --managed-daemon'), undefined)
+    assert.equal(activity.isInteractiveCliProcess('codex.exe', '"\\\\?\\C:\\.codex\\codex.exe" app-server daemon pid-update-loop'), undefined)
+    assert.equal(activity.isInteractiveCliProcess('agy.exe', '"C:\\bin\\agy.exe" --hub --app_data_dir=antigravity'), undefined)
   } finally {
     h.cleanup()
   }
