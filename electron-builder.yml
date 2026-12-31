@@ -18,6 +18,8 @@ files:
 extraResources:
   - from: native/agents/ClipdeskAgentHook.exe
     to: agents/ClipdeskAgentHook.exe
+  - from: native/cli/ClipdeskCli.exe
+    to: cli/ClipdeskCli.exe
   - from: native/awake/ClipdeskAwake.exe
     to: awake/ClipdeskAwake.exe
   - from: native/notifications/ClipdeskNotifications.exe
@@ -38,6 +40,7 @@ win:
   requestedExecutionLevel: asInvoker
   signExts:
     - ClipdeskAgentHook.exe
+    - ClipdeskCli.exe
     - ClipdeskAwake.exe
     - ClipdeskNotifications.exe
     - "!.appx"

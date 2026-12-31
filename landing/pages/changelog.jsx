@@ -8,11 +8,32 @@ import { DOWNLOAD_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/Si
 
 export const CHANGELOG_RELEASES = [
   {
+    id: 'v1.0.11',
+    version: 'Clipdesk 1.0.11',
+    date: 'December 31, 2026',
+    dateTime: '2026-12-31',
+    latest: true,
+    summary: 'Automatic zero-wrapper 2-way terminal sync: just run agy, claude, codex, grok, or devin normally and send commands straight from the notch.',
+    groups: [
+      {
+        id: 'new',
+        label: 'New features',
+        items: [
+          {
+            Icon: TerminalSquare,
+            title: 'Automatic 2-way CLI terminal detection & live injection',
+            body: 'Run agy, claude, codex, grok, or devin as usual in your terminal and Clipdesk automatically detects the live session PID, links it, and lets replies typed in the notch run directly inside that open terminal (plus optional clipdesk CLI wrapper).',
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: 'v1.0.9',
     version: 'Clipdesk 1.0.9',
     date: 'December 31, 2026',
     dateTime: '2026-12-31',
-    latest: true,
+    latest: false,
     summary: 'Reliable Antigravity IDE window focusing on replies, cleanly formatted agent markdown responses, full-width Show more reading mode, and cleaner header controls.',
     groups: [
       {

@@ -354,7 +354,7 @@ function AgentConnections() {
     grok: 'Grok Build',
     antigravity: 'Antigravity',
   }
-  return <Group note="Connect adds local hooks to the agent’s config. Restart the agent, then review Codex/Grok hooks. Disconnect removes Clipdesk hooks.">
+  return <Group note="Connect adds local hooks so running agents (agy, claude, codex, grok, devin) sync automatically with your open terminal. Optional wrapper: clipdesk <agent>.">
     {hookAgents.map(kind => (
       <Row
         key={kind}

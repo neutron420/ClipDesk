@@ -143,6 +143,9 @@ test('Agent session parser handles Antigravity tags, Codex/Claude transcripts, d
     assert.deepEqual(claudeCmd, { args: ['--resume', 'c-1', '-p'], stdin: 'run tests' })
     const bridge = await h.load('main/agentBridge.ts')
     assert.equal(bridge.hookExecutableArg('C:/Clipdesk/ClipdeskAgentHook.exe'), 'C:/Clipdesk/ClipdeskAgentHook.exe')
+    assert.equal(bridge.pickCliAncestor('antigravity', '100:cmd.exe,17596:agy.exe,25720:pwsh.exe'), 17596)
+    assert.equal(bridge.pickCliAncestor('claude', '200:cmd.exe,300:node.exe'), 300)
+    assert.equal(bridge.pickCliAncestor('antigravity', '500:Antigravity IDE.exe'), undefined)
   } finally {
     h.cleanup()
   }

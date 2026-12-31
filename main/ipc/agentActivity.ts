@@ -4,7 +4,25 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { readStore } from '../store'
-import { agents, configureAgent, connections, decide, disconnect, installed, messages, questions, startBridge, stopBridge } from '../agentBridge'
+import {
+  agents,
+  configureAgent,
+  connections,
+  decide,
+  disconnect,
+  ensureCliWrapperInstalled,
+  injectConsoleInput,
+  installed,
+  messages,
+  ptyToSession,
+  ptys,
+  questions,
+  sendToPty,
+  sessionPids,
+  sessionToPty,
+  startBridge,
+  stopBridge,
+} from '../agentBridge'
 import { appendLines, newSession, type AgentActivity, type AgentKind, type AgentSnapshot, type Session } from '../agentSessions'
 
 const enabled = () => readStore().settings.showAgentActivity !== false
@@ -194,9 +212,135 @@ async function update(id: string, src: Source) {
   } finally { await handle.close() }
 }
 
+const normCwd = (value: string) => /^[A-Z]:[\\/]/i.test(value) ? path.resolve(value).toLowerCase() : ''
+const AGENT_LABELS: Record<AgentKind, string> = {
+  claude: 'Claude Code',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  grok: 'Grok Build',
+  devin: 'Devin',
+}
+const AGENT_SHORT_LABELS: Record<AgentKind, string> = {
+  claude: 'Claude',
+  codex: 'Codex',
+  antigravity: 'Antigravity',
+  grok: 'Grok',
+  devin: 'Devin',
+}
+
+const isAntigravityCli = (id: string) => Boolean(cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep))
+
+let scannedCliPids: Partial<Record<AgentKind, Array<{ pid: number; cmd: string }>>> = {}
+let lastPidScan = 0
+let scanningPids = false
+
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (err: any) {
+    return err?.code === 'EPERM'
+  }
+}
+
+function refreshCliPids() {
+  if (process.platform !== 'win32' || scanningPids || Date.now() - lastPidScan < 5000) return
+  const needsFallback = [...sessions.entries()].some(([id, s]) => {
+    const cliCapable = s.agent === 'devin' || s.agent === 'codex' || s.agent === 'claude' || s.agent === 'grok' || isAntigravityCli(id)
+    if (!cliCapable) return false
+    const hookPid = sessionPids.get(id)
+    if (hookPid && isPidAlive(hookPid)) return false
+    return !findPtyIdForSession(s.agent, id, s.cwd)
+  })
+  if (!needsFallback) return
+  scanningPids = true
+  lastPidScan = Date.now()
+  const ps = [
+    "$list = Get-CimInstance Win32_Process -Filter \"Name='agy.exe' OR Name='codex.exe' OR Name='devin.exe' OR Name='claude.exe' OR Name='grok.exe'\"",
+    '$list | ForEach-Object { ($_.Name + "|" + $_.ProcessId + "|" + ($_.CommandLine -replace "[\\r\\n]+"," ")) }',
+  ].join('\n')
+  execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(ps, 'utf16le').toString('base64')],
+    { windowsHide: true, timeout: 4000 },
+    (err, stdout) => {
+      scanningPids = false
+      if (err) return
+      const next: Partial<Record<AgentKind, Array<{ pid: number; cmd: string }>>> = {}
+      for (const rawLine of stdout.split(/\r?\n/)) {
+        const line = rawLine.trim()
+        if (!line) continue
+        const p1 = line.indexOf('|')
+        const p2 = line.indexOf('|', p1 + 1)
+        if (p1 <= 0 || p2 <= p1) continue
+        const procName = line.slice(0, p1).toLowerCase()
+        const pid = Number.parseInt(line.slice(p1 + 1, p2), 10)
+        const cmd = line.slice(p2 + 1)
+        if (!Number.isInteger(pid) || pid <= 0) continue
+        if (procName === 'agy.exe') {
+          if (/--hub\b|--app_data_dir=antigravity\b|--print\b|\s-p\b/i.test(cmd)) continue
+          ;(next.antigravity ??= []).push({ pid, cmd })
+        } else if (procName === 'codex.exe') {
+          if (/\bexec\s+resume\b/i.test(cmd)) continue
+          ;(next.codex ??= []).push({ pid, cmd })
+        } else if (procName === 'devin.exe') {
+          if (/\s-p\b|--print\b/i.test(cmd)) continue
+          ;(next.devin ??= []).push({ pid, cmd })
+        } else if (procName === 'claude.exe') {
+          if (/\s-p\b|--print\b/i.test(cmd)) continue
+          ;(next.claude ??= []).push({ pid, cmd })
+        } else if (procName === 'grok.exe') {
+          if (/\s-p\b|--print\b/i.test(cmd)) continue
+          ;(next.grok ??= []).push({ pid, cmd })
+        }
+      }
+      scannedCliPids = next
+      publish()
+    })
+}
+
+function findConsolePidForSession(agent: AgentKind, id: string, sessionId: string, project: string): number | undefined {
+  if (id.startsWith('pty:')) return undefined
+  if (agent === 'antigravity' && !isAntigravityCli(id)) return undefined
+  const hookPid = sessionPids.get(id)
+  if (hookPid) {
+    if (isPidAlive(hookPid)) return hookPid
+    sessionPids.delete(id)
+  }
+  const candidates = (scannedCliPids[agent] ?? []).filter(entry => isPidAlive(entry.pid))
+  if (!candidates.length) return undefined
+  if (sessionId) {
+    const byId = candidates.find(entry => entry.cmd.includes(sessionId))
+    if (byId) return byId.pid
+  }
+  if (candidates.length === 1) return candidates[0].pid
+  if (project) {
+    const byProj = candidates.filter(entry => entry.cmd.toLowerCase().includes(project.toLowerCase()))
+    if (byProj.length === 1) return byProj[0].pid
+  }
+  return undefined
+}
+
+function findPtyIdForSession(agent: AgentKind, id: string, cwd: string): string | undefined {
+  if (id.startsWith('pty:')) {
+    const raw = id.slice(4)
+    return ptys.has(raw) ? raw : undefined
+  }
+  const direct = sessionToPty.get(id)
+  if (direct && ptys.has(direct)) return direct
+  if (agent === 'antigravity' && !isAntigravityCli(id)) return undefined
+  const targetCwd = normCwd(cwd)
+  if (!targetCwd) return undefined
+  for (const entry of ptys.values()) {
+    if (entry.agent === agent && !ptyToSession.has(entry.ptyId) && normCwd(entry.cwd) === targetCwd) {
+      return entry.ptyId
+    }
+  }
+  return undefined
+}
+
 function publish() {
   const now = Date.now()
   const visible: AgentActivity[] = []
+  const boundPtys = new Set<string>()
   if (enabled()) for (const [id, session] of sessions) {
     const { sessionId, cwd, turnId, ...item } = session
     const q = [...questions.values()].find(q => q.session.id === id)
@@ -212,6 +356,12 @@ function publish() {
       } else item.pending = queued.text
     }
     item.connected = connections.has(id)
+    const matchedPty = findPtyIdForSession(item.agent, id, cwd)
+    const injectPid = matchedPty ? undefined : findConsolePidForSession(item.agent, id, sessionId, item.project ?? '')
+    if (matchedPty || injectPid) {
+      if (matchedPty) boundPtys.add(matchedPty)
+      item.pty = true
+    }
     const antigravityCli = item.agent === 'antigravity' && cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep)
     const resumableKind =
       item.agent === 'claude' ||
@@ -220,6 +370,7 @@ function publish() {
       item.agent === 'devin' ||
       antigravityCli
     item.canResume = Boolean(
+      !item.pty &&
       resumableKind &&
       executables[item.agent] &&
       cwd &&
@@ -228,10 +379,29 @@ function publish() {
       (item.agent !== 'claude' && item.agent !== 'grok' && item.agent !== 'antigravity' || snapshot.installed.includes(item.agent)),
     )
     if (resuming.has(id) && !q) { item.status = 'working'; item.canResume = false }
-    if (q || item.prompt || item.actions.length || item.answer || item.commentary || item.pending) visible.push(item)
+    if (q || item.prompt || item.actions.length || item.answer || item.commentary || item.pending || item.pty) visible.push(item)
+  }
+  if (enabled()) for (const entry of ptys.values()) {
+    if (boundPtys.has(entry.ptyId) || ptyToSession.has(entry.ptyId)) continue
+    visible.push({
+      id: 'pty:' + entry.ptyId,
+      agent: entry.agent,
+      label: AGENT_LABELS[entry.agent],
+      shortLabel: AGENT_SHORT_LABELS[entry.agent],
+      status: 'completed',
+      prompt: AGENT_LABELS[entry.agent] + ' terminal',
+      answer: 'Synced in terminal — send your next prompt from the notch.',
+      actions: [],
+      turns: [],
+      project: entry.cwd ? path.basename(entry.cwd) : undefined,
+      updatedAt: entry.startedAt,
+      startedAt: entry.startedAt,
+      pty: true,
+      connected: true,
+    })
   }
   const rank = { waiting: 0, working: 1, completed: 2, stopped: 2 }
-  visible.sort((a, b) => rank[a.status] - rank[b.status] || b.updatedAt - a.updatedAt)
+  visible.sort((a, b) => rank[a.status] - rank[b.status] || (b.pty ? 1 : 0) - (a.pty ? 1 : 0) || b.updatedAt - a.updatedAt)
   const next = { ...snapshot, sessions: visible }
   const json = JSON.stringify(next)
   if (json === serialized) return
@@ -272,6 +442,7 @@ async function poll() {
         await update(id, { kind: s.agent, sid: s.sessionId, file: entry.file, size: stat.size, mtime: stat.mtimeMs, sessionDir: path.dirname(entry.file) })
       }))
     }
+    refreshCliPids()
     publish()
   } catch (error) {
     console.warn('[Agents] Log scan failed', (error as NodeJS.ErrnoException).code)
@@ -401,7 +572,7 @@ const FOCUS_WINDOW_PS = [
 ].join('\n')
 
 // Pass window names and titles via env, never interpolated into PowerShell code.
-function openWindow(s: Session) {
+function openWindow(s: Pick<Session, 'agent' | 'label' | 'project'>) {
   const { ownProcesses, hostProcesses } = agentWindowTargets(s.agent)
   const encoded = Buffer.from(FOCUS_WINDOW_PS, 'utf16le').toString('base64')
   return new Promise<void>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
@@ -445,6 +616,7 @@ function resumeCli(s: Session, text: string) {
   const finish = (failed: boolean) => {
     if (!resuming.delete(s.id)) return
     if (failed) s.notice = 'Could not resume. Continue in ' + s.label + '.'
+    refreshCliPids()
     publish()
   }
   child.on('error', () => finish(true))
@@ -455,6 +627,7 @@ function resumeCli(s: Session, text: string) {
 }
 
 export function registerAgentActivityIpc() {
+  ensureCliWrapperInstalled()
   snapshot.installed = agents.filter(installed)
   for (const kind of snapshot.installed) {
     try { configureAgent(kind, true) } catch { /* Keep startup resilient if a user config file is locked. */ }
@@ -471,12 +644,22 @@ export function registerAgentActivityIpc() {
     sessions.set(s.id, s)
     if (!cache.has(s.id)) lastScan = 0
     return s
-  }, ask, publish)
+  }, ask, publish, (s, text) => {
+    const resumable = s.agent === 'claude' || s.agent === 'codex' || s.agent === 'grok' || s.agent === 'devin' || isAntigravityCli(s.id)
+    if (!resumable || !executables[s.agent] || !s.cwd) return false
+    try {
+      resumeCli(s, text)
+      return true
+    } catch {
+      return false
+    }
+  })
   ipcMain.handle('agent:get', () => snapshot)
   ipcMain.handle('agent:configure', (_, kind: AgentKind, on: boolean) => {
     configureAgent(kind, on)
     if (!on) disconnect(kind)
     snapshot.installed = agents.filter(installed)
+    refreshCliPids()
     publish()
     return snapshot.installed
   })
@@ -495,31 +678,50 @@ export function registerAgentActivityIpc() {
     decide(id, choice)
   })
   ipcMain.handle('agent:action', async (_, id: string, action: string, text?: string, startedAt?: number) => {
-    const s = sessions.get(id)
     const item = snapshot.sessions.find(x => x.id === id)
-    if (!enabled() || !s || !item) throw new Error('Session unavailable.')
-    if (action === 'open') return openWindow(s)
+    const ptyEntry = id.startsWith('pty:') ? ptys.get(id.slice(4)) : undefined
+    const s = sessions.get(id)
+    if (!enabled() || !item || (!s && !ptyEntry)) throw new Error('Session unavailable.')
+    const windowTarget: Pick<Session, 'agent' | 'label' | 'project'> = s ?? {
+      agent: ptyEntry!.agent,
+      label: AGENT_LABELS[ptyEntry!.agent],
+      project: ptyEntry!.cwd ? path.basename(ptyEntry!.cwd) : '',
+    }
+    if (action === 'open') return openWindow(windowTarget)
     if (action === 'cancel') { messages.delete(id); publish(); return }
     if (action !== 'send' || typeof text !== 'string' || !text.trim() || text.length > 8000) throw new Error('Invalid message.')
     const trimmed = text.trim()
-    if (s.startedAt !== startedAt || messages.has(id) || resuming.has(id)) throw new Error('Session changed. Check your message.')
-    s.notice = undefined
+    const expectedStart = s ? s.startedAt : ptyEntry!.startedAt
+    if (expectedStart !== startedAt || messages.has(id) || resuming.has(id)) throw new Error('Session changed. Check your message.')
+    if (s) s.notice = undefined
+    const ptyId = findPtyIdForSession(item.agent, id, s?.cwd ?? ptyEntry?.cwd ?? '')
+    const injectPid = ptyId ? undefined : findConsolePidForSession(item.agent, id, s?.sessionId ?? '', item.project ?? '')
     if (item.status === 'working' && connections.has(id)) {
-      messages.set(id, { text: trimmed, expires: Date.now() + 1800000, turnId: s.turnId })
-    } else if (item.canResume) {
+      messages.set(id, { text: trimmed, expires: Date.now() + 1800000, turnId: s?.turnId ?? '' })
+    } else if (ptyId && sendToPty(ptyId, trimmed)) {
+      if (s) s.notice = undefined
+    } else if (injectPid && await injectConsoleInput(injectPid, trimmed)) {
+      if (s) s.notice = undefined
+    } else if (s && item.canResume) {
+      if (injectPid) sessionPids.delete(id)
       resumeCli(s, trimmed)
-    } else {
+    } else if (s) {
       clipboard.writeText(trimmed)
       s.notice = 'Copied reply to clipboard. Press Ctrl+V in ' + s.label + '.'
+      refreshCliPids()
       publish()
       try {
-        await openWindow(s)
+        await openWindow(windowTarget)
       } catch {
         s.notice = 'Copied reply to clipboard. Open ' + s.label + ' and press Ctrl+V.'
+        refreshCliPids()
         publish()
       }
       return undefined
+    } else {
+      throw new Error('Terminal wrapper is no longer connected.')
     }
+    refreshCliPids()
     publish()
     return undefined
   })
@@ -531,6 +733,9 @@ export function stopAgentActivityIpc() {
   clearInterval(timer)
   unwatchLogs()
   timer = undefined
+  scannedCliPids = {}
+  lastPidScan = 0
+  scanningPids = false
   stopBridge()
   cache.clear()
   sessions.clear()

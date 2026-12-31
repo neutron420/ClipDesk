@@ -155,7 +155,7 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
   }, [s?.startedAt])
   useEffect(() => {
     setHiddenNotice('')
-    if (!s?.notice) return
+    if (!s?.notice || s.notice.startsWith('Could not')) return
     const timer = setTimeout(() => setHiddenNotice(s.notice || ''), 7000)
     return () => clearTimeout(timer)
   }, [s?.notice])
@@ -192,9 +192,9 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
   const setDraft = (value: string) => setDrafts(old => ({ ...old, [s.id]: value }))
   const working = s.status === 'working'
   const prompt = s.prompt || s.project || 'Session'
-  const directSend = (working && s.connected) || s.canResume
+  const directSend = Boolean(s.pty) || (working && s.connected) || s.canResume
   const turns = s.turns ?? []
-  const list = sessions.filter(item => history || recent(item) || item === s)
+  const list = sessions.filter(item => history || recent(item) || Boolean(item.pty) || item === s)
   const run = async (action: string) => {
     if (busy) return
     setBusy(true)
@@ -207,9 +207,11 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
     finally { setBusy(false) }
   }
   const openTitle = 'Open ' + s.label + (s.project ? ' · ' + s.project : '')
-  const inputPlaceholder = directSend
-    ? (working ? 'Message ' : 'Reply to ') + s.shortLabel
-    : `Comment & open ${s.shortLabel}`
+  const inputPlaceholder = s.pty
+    ? `Send to ${s.shortLabel} terminal`
+    : directSend
+      ? (working ? 'Message ' : 'Reply to ') + s.shortLabel
+      : `Comment & open ${s.shortLabel}`
   return <div ref={root} className="max-h-[381px] overflow-y-auto px-4 pb-1 pt-0.5 text-[13px] text-white">
     {(list.length > 1 || history) && (
       <div className="mb-2 flex max-h-[84px] flex-wrap gap-1.5 overflow-auto">
@@ -325,7 +327,7 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
       </div>
     })()}
     {(error || (s.notice && s.notice !== hiddenNotice)) && (
-      <p className="mt-1 text-xs text-orange-300" role="status">{error || s.notice}</p>
+      <p className={`mt-1 text-xs ${!error && s.notice?.startsWith('Prompt sent') ? 'text-emerald-300' : 'text-orange-300'}`} role="status">{error || s.notice}</p>
     )}
     {drawer === 'steps' && <ol className="mt-2 max-h-[138px] select-text overflow-auto border-t border-white/10 py-1 text-xs">
       {s.actions.slice().reverse().map((step, index) => <li key={index} className="flex gap-3 py-1">

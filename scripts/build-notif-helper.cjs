@@ -72,15 +72,20 @@ function build() {
   console.log('[Clipdesk] Built native notification helper:', path.relative(root, outExe))
 }
 
-function buildHelper(directory, name) {
+function buildHelper(directory, name, refs = []) {
   if (process.platform !== 'win32') return
   const folder = path.join(root, 'native', directory)
   const source = path.join(folder, 'Program.cs')
   const output = path.join(folder, name)
   if (fs.existsSync(output) && fs.statSync(output).mtimeMs >= fs.statSync(source).mtimeMs) return
-  execFileSync(csc, ['/nologo', '/optimize+', '/target:exe', `/out:${output}`, source], { stdio: 'inherit' })
+  execFileSync(
+    csc,
+    ['/nologo', '/optimize+', '/target:exe', `/out:${output}`, ...refs.map((r) => `/r:${path.join(fwDir, r)}`), source],
+    { stdio: 'inherit' },
+  )
 }
 
 buildHelper('awake', 'ClipdeskAwake.exe')
 buildHelper('agents', 'ClipdeskAgentHook.exe')
+buildHelper('cli', 'ClipdeskCli.exe', ['System.Web.Extensions.dll'])
 build()

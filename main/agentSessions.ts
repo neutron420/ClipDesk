@@ -27,6 +27,7 @@ export interface AgentActivity {
   notice?: string
   connected?: boolean
   canResume?: boolean
+  pty?: boolean
 }
 
 export interface AgentSnapshot { sessions: AgentActivity[]; installed: AgentKind[] }
