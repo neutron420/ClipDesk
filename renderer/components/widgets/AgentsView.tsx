@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Check, ChevronDown, Clock3, FilePenLine, Hand, List, ListChecks, Search, Settings, Terminal, X } from 'lucide-react'
+import { ArrowUp, Check, ChevronDown, Clock3, FilePenLine, Hand, List, ListChecks, MessageSquare, Search, Settings, Terminal, X } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { AgentActivity, AgentSnapshot } from '../../hooks/useAgentActivity'
 import { accents, AgentMark } from './AgentMark'
@@ -20,14 +20,14 @@ function Answer({ session }: { session: AgentActivity }) {
   const [clipped, setClipped] = useState(false)
   const paragraph = useRef<HTMLParagraphElement>(null)
   const [count, setCount] = useState(0)
-  const text = session.answer || (session.status === 'completed' ? 'Done' : 'No recent activity')
+  const text = session.answer || session.commentary || (session.status === 'completed' ? 'Done' : 'No recent activity')
   const animate = useRef(Date.now() - session.updatedAt < 6000 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
   const words = text.split(/(\s+)/)
   useEffect(() => {
     if (!animate.current) return
     const interval = setInterval(() => setCount(n => n + 2), 45)
     const stop = setTimeout(() => { clearInterval(interval); setCount(60) }, 1600)
-    return () => { clearTimeout(stop); clearInterval(interval) }
+    return () => { clearInterval(stop); clearInterval(interval) }
   }, [])
   const shown = animate.current && count < Math.min(words.length, 60) && !more ? words.slice(0, count + 1).join('') : text
   useLayoutEffect(() => {
@@ -50,6 +50,11 @@ function LiveStep({ session, now }: { session: AgentActivity; now: number }) {
       <span className="truncate font-medium" title={step?.target}>{step ? step.verb + ' ' + step.target : 'Working…'}</span>
       <span className="shrink-0 font-mono text-[11px] text-white/45">{Math.max(0, (now - (step?.at || session.startedAt)) / 1000).toFixed(1)} seconds</span>
     </div>
+    {session.commentary && (
+      <p title={session.commentary} className="mt-0.5 truncate text-[11px] text-white/60">
+        {session.commentary}
+      </p>
+    )}
     <div className="mt-1.5 h-[2px] overflow-hidden rounded-full bg-white/10">
       <motion.div style={{ background: color }} className="h-full w-[18%] rounded-full" animate={{ x: ['-100%', '560%'] }} transition={{ ease: 'easeInOut', duration: 1.9, repeat: Infinity }} />
     </div>
@@ -59,7 +64,7 @@ function LiveStep({ session, now }: { session: AgentActivity; now: number }) {
 export function AgentsView({ sessions, installed, onSize, settings }: Props) {
   const root = useRef<HTMLDivElement>(null)
   const [selected, select] = useState('')
-  const [steps, setSteps] = useState(false)
+  const [drawer, setDrawer] = useState<'none' | 'steps' | 'comments'>('none')
   const [history, setHistory] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -72,7 +77,7 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
   }, [questionId])
   useEffect(() => {
     setError('')
-    setSteps(false)
+    setDrawer('none')
   }, [s?.id])
   useEffect(() => {
     if (!s || !recent(s)) return
@@ -89,9 +94,15 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
     return () => observer.disconnect()
   }, [onSize])
   if (!s) return <div ref={root} className="flex items-center gap-3 px-4 py-3.5 text-white">
-    <div className="flex items-center gap-2"><AgentMark kind="claude" /><AgentMark kind="codex" /><AgentMark kind="antigravity" /></div>
+    <div className="flex items-center gap-2">
+      <AgentMark kind="claude" size={18} />
+      <AgentMark kind="codex" size={18} />
+      <AgentMark kind="grok" size={18} />
+      <AgentMark kind="devin" size={18} />
+      <AgentMark kind="antigravity" size={18} />
+    </div>
     <div className="flex-1"><h3 className="text-[13px] font-semibold">Waiting for a session</h3>
-      <p className="text-[11.5px] text-white/55">Start a task in Claude Code, Codex or Antigravity to see it here.</p></div>
+      <p className="text-[11.5px] text-white/55">Start a task in Claude Code, Codex, Grok Build, Devin or Antigravity to see it here.</p></div>
     <button className={control} onClick={settings}><Settings size={12} /> AI agents</button>
   </div>
 
@@ -101,7 +112,8 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
   const setDraft = (value: string) => setDrafts(old => ({ ...old, [s.id]: value }))
   const working = s.status === 'working'
   const prompt = s.prompt || s.project || 'Session'
-  const canSend = (working && s.connected) || s.canResume
+  const directSend = (working && s.connected) || s.canResume
+  const turns = s.turns ?? []
   const list = sessions.filter(item => history || recent(item) || item === s)
   const run = async (action: string) => {
     if (busy) return
@@ -115,6 +127,9 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
     finally { setBusy(false) }
   }
   const openTitle = 'Open ' + s.label + (s.project ? ' · ' + s.project : '')
+  const inputPlaceholder = directSend
+    ? (working ? 'Message ' : 'Reply to ') + s.shortLabel
+    : `Comment & open ${s.shortLabel}`
   return <div ref={root} className="max-h-[381px] overflow-y-auto px-4 pb-1 pt-0.5 text-[13px] text-white">
     {(list.length > 1 || history) && (
       <div className="mb-2 flex max-h-[84px] flex-wrap gap-1.5 overflow-auto">
@@ -139,12 +154,18 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
         <span className="font-mono">{elapsed((recent(s) ? now : s.updatedAt) - s.startedAt)}</span>
       </div>
       <div className="flex shrink-0 items-center gap-1">
-        <button className={control} title="Steps" aria-expanded={steps} disabled={!s.actions.length} onClick={() => setSteps(!steps)}>
-          <List size={12} />{s.actions.length}<ChevronDown className={steps ? 'rotate-180' : ''} size={11} />
+        <button className={control} title="Steps" aria-expanded={drawer === 'steps'} disabled={!s.actions.length} onClick={() => setDrawer(d => d === 'steps' ? 'none' : 'steps')}>
+          <List size={12} />{s.actions.length}<ChevronDown className={drawer === 'steps' ? 'rotate-180' : ''} size={11} />
+        </button>
+        <button className={control} title="Comments & replies" aria-expanded={drawer === 'comments'} disabled={!turns.length} onClick={() => setDrawer(d => d === 'comments' ? 'none' : 'comments')}>
+          <MessageSquare size={11.5} />{turns.length}
         </button>
         <button className={iconBtn} title={openTitle} aria-label={openTitle} onClick={() => void run('open')}><Terminal size={11.5} /></button>
         <button className={iconBtn} title="Live sessions" style={!history ? { background: '#102b18', color: '#76cf88' } : {}} onClick={() => { select(''); setHistory(false) }}><ListChecks size={12} /></button>
         <button className={iconBtn} title="Session history" aria-pressed={history} style={history ? { color } : {}} onClick={() => setHistory(!history)}><Clock3 size={12} /></button>
+        <button className={iconBtn} title={installed.includes(s.agent) || s.agent === 'devin' ? 'Agent settings' : 'Connect hooks'} aria-label="Agent settings" onClick={settings}>
+          <Settings size={11.5} className={!installed.includes(s.agent) && s.agent !== 'devin' ? 'text-amber-300' : ''} />
+        </button>
       </div>
     </div>
     <div className="mt-2 flex min-h-[34px] items-center gap-4">
@@ -163,27 +184,39 @@ export function AgentsView({ sessions, installed, onSize, settings }: Props) {
         </div>
       </> : <>
         {working ? <LiveStep session={s} now={now} /> : <Answer key={s.id + s.startedAt} session={s} />}
-        {s.pending ? <button title={s.pending} className={control + ' max-w-[264px]'} onClick={() => void run('cancel')}><span className="truncate">Queued · {s.pending}</span><X size={12} /> Cancel</button> :
-          canSend ? <form className="flex h-[32px] w-[264px] shrink-0 items-center gap-1 rounded-full border border-white/[0.09] bg-[#101010] pl-3 pr-1 focus-within:border-white/25" onSubmit={event => {
+        {s.pending ? (
+          <button title={s.pending} className={control + ' max-w-[264px]'} onClick={() => void run('cancel')}>
+            <span className="truncate">Queued · {s.pending}</span><X size={12} /> Cancel
+          </button>
+        ) : (
+          <form className="flex h-[32px] w-[264px] shrink-0 items-center gap-1 rounded-full border border-white/[0.09] bg-[#101010] pl-3 pr-1 focus-within:border-white/25" onSubmit={event => {
             event.preventDefault()
             if (draft.trim()) void run('send')
           }}>
-            <input key={s.id} data-agent-input maxLength={8000} placeholder={(working ? 'Message ' : 'Reply to ') + s.shortLabel}
+            <input key={s.id} data-agent-input maxLength={8000} placeholder={inputPlaceholder}
               value={draft} onChange={e => setDraft(e.target.value)} onFocus={() => select(s.id)}
               onKeyDown={e => { e.stopPropagation(); if (e.key === 'Escape') e.currentTarget.blur() }}
               className="min-w-0 flex-1 bg-transparent text-[12px] outline-none placeholder:text-white/35" />
-            <button type="submit" aria-label="Send message" disabled={!draft.trim() || busy} className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-black transition-colors disabled:bg-white/[0.07] disabled:text-white/30"><ArrowUp size={13} strokeWidth={2.3} /></button>
-          </form> : <div className="flex items-center gap-2.5">
-            {working && <button className="text-[11.5px] text-white/60 hover:text-white" onClick={settings}>{installed.includes(s.agent) ? 'Check hooks' : 'Connect to message'}</button>}
-            <button className={control + ' px-3'} onClick={() => void run('open')}>Open {s.shortLabel}</button>
-          </div>}
+            <button type="submit" aria-label={directSend ? 'Send comment' : 'Copy comment and open window'} disabled={!draft.trim() || busy} className="grid size-6 shrink-0 place-items-center rounded-full bg-white text-black transition-colors disabled:bg-white/[0.07] disabled:text-white/30">
+              <ArrowUp size={13} strokeWidth={2.3} />
+            </button>
+          </form>
+        )}
       </>}
     </div>
     {(error || s.notice) && <p className="mt-1 text-xs text-orange-300" role="status">{error || s.notice}</p>}
-    {steps && <ol className="mt-2 max-h-[138px] select-text overflow-auto border-t border-white/10 py-1 text-xs">
+    {drawer === 'steps' && <ol className="mt-2 max-h-[138px] select-text overflow-auto border-t border-white/10 py-1 text-xs">
       {s.actions.slice().reverse().map((step, index) => <li key={index} className="flex gap-3 py-1">
         <span className="font-mono text-white/40">{elapsed(step.at - s.startedAt)}</span>
         <span style={{ color }}>{step.verb}</span><span className="break-all text-white/80">{step.target}</span>
+      </li>)}
+    </ol>}
+    {drawer === 'comments' && <ol className="mt-2 max-h-[138px] select-text overflow-auto border-t border-white/10 py-1 text-xs">
+      {turns.slice().reverse().map((turn, index) => <li key={index} className="flex gap-3 py-1">
+        <span className="w-[40px] shrink-0 font-semibold" style={{ color: turn.role === 'user' ? '#ffffff' : color }}>
+          {turn.role === 'user' ? 'You' : s.shortLabel}
+        </span>
+        <span className="break-words text-white/80">{turn.text}</span>
       </li>)}
     </ol>}
   </div>

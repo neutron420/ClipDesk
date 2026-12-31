@@ -2,16 +2,17 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowRight, ArrowUpRight, Bookmark, Bell, CalendarDays, Check, ChevronRight, CodeXml, Coffee, Gamepad2,
-  Gauge, Hand, Inbox, Layers, ListChecks, LockKeyhole, MessageCircle, Monitor, Music2, Pause, Play, Plus, Timer,
+  ArrowRight, ArrowUpRight, Bookmark, Bell, CalendarDays, Check, ChevronRight, Coffee, Gamepad2,
+  Gauge, Hand, Inbox, Layers, ListChecks, LockKeyhole, MessageCircle, Monitor, Music2, Pause, Play, Plus,
+  TerminalSquare, Timer,
 } from 'lucide-react'
-import { DOWNLOAD_URL, GithubIcon, REPO_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
+import { DOWNLOAD_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
+import { SUPPORT_EMAIL } from '../lib/sponsorConfig'
 import { SponsorSection } from '../components/SponsorSection'
 import { SponsorSuccessModal } from '../components/SponsorSuccessModal'
 import { AgentName } from '../components/AgentName'
 import { CHANGELOG_RELEASES } from './changelog'
 
-const repo = REPO_URL
 const download = DOWNLOAD_URL
 
 const views = {
@@ -19,7 +20,7 @@ const views = {
   focus: ['Focus timer', 'Start a focus session from a task and keep the countdown beside your to-do list.', 66],
   week: ['Week', 'Drag a task from your inbox onto a day, then move it if your plans change.', 77],
   music: ['Now playing', 'Skip a track or find your favorite part of a song while the player stays in the background.', 49],
-  agents: ['AI agents', 'Check the current step in Codex, Claude Code and Antigravity without switching windows.', 90],
+  agents: ['AI agents', 'Check the current step in Claude Code, Codex, Grok Build, Devin and Antigravity without switching windows.', 90],
   shelf: ['File shelf', 'Drop a screenshot here, then drag it into a message when you’re ready.', 77],
   notifications: ['Inbox', 'Find that notification you just dismissed and pin the ones you need later.', 46],
   awake: ['Keep Awake', 'Set how long Windows should stay awake while a download or build finishes.', 43],
@@ -29,7 +30,7 @@ const views = {
 const chapters = [
   ['workspace', 'Your daily workspace', 'Pick up to four cards. Set a timer next to your tasks and take notes while you work.'],
   ['focus', 'Start a focus session', 'Pick a task, set a duration and start the timer. Pause it when you need a break.'],
-  ['agents', 'Follow your coding agents', 'Switch between Claude Code, Codex and Antigravity sessions. Expand the steps or read the latest answer.'],
+  ['agents', 'Follow your coding agents', 'Switch between Claude Code, Codex, Grok Build, Devin and Antigravity sessions. Expand the steps, read comments or send a reply.'],
   ['music', 'Control your music', 'Pause, skip or jump to a favorite part of the track. The player picks up colors from the album cover.'],
   ['week', 'Plan the week', 'Drag tasks from the inbox onto your calendar. Your focus timer stays in view as you plan.'],
   ['shelf', 'Park files on the shelf', 'Drop a file or screenshot onto the notch, then drag it into a chat, email or project.'],
@@ -42,23 +43,23 @@ const demos = chapters.map(([id]) => id)
 const features = [
   [LockKeyhole, 'Local', 'storage'], [Gamepad2, 'Hide in', 'fullscreen'], [CalendarDays, 'Weekly', 'task board'], [Music2, 'Media', 'controls'],
   [Bell, 'Notification', 'history'], [Bookmark, 'Quick save', 'with Alt+B'], [Inbox, 'Drag and drop', 'file shelf'], [Monitor, 'Multiple', 'monitors'],
-  [Layers, 'Glass', 'appearance'], [Timer, 'Focus', 'sessions'], [Coffee, 'Keep', 'Awake'], [CodeXml, 'MIT', 'license'],
+  [Layers, 'Glass', 'appearance'], [Timer, 'Focus', 'sessions'], [Coffee, 'Keep', 'Awake'], [TerminalSquare, '5 AI coding', 'agents'],
 ]
 const included = [
   'Task list and weekly board', 'Media playback and volume', 'Quick notes and reminders', 'Focus timer and weekly stats',
-  'File shelf and screenshot capture', 'Codex, Claude Code and Antigravity', 'Bookmarks with folders and tags',
+  'File shelf and screenshot capture', 'Claude Code, Codex, Grok Build & Devin', 'Bookmarks with folders and tags',
   'Optional notification history', 'Keep Awake and lid controls', 'Multi-monitor support',
 ]
 const faqGroups = [
   [
     'Using Clipdesk',
     [
-      ['What is Clipdesk?', 'Clipdesk is a free, open-source Windows app that turns the top edge of your screen into a quiet workspace notch: Today’s tasks, Focus timer, Notepad, Calendar reminders, Week Kanban, File shelf, Bookmarks, Music player, AI coding agents, Notifications inbox, and Keep Awake.'],
+      ['What is Clipdesk?', 'Clipdesk is a free Windows app that turns the top edge of your screen into a quiet workspace notch: Today’s tasks, Focus timer, Notepad, Calendar reminders, Week Kanban, File shelf, Bookmarks, Music player, AI coding agents, Notifications inbox, and Keep Awake.'],
       ['How do I open and pin the notch?', 'Move your pointer up to the compact pill at the top center (or left or right) of your display to expand it. Click the Pin icon inside the header to keep the notch open while you work across windows.'],
       ['How does the Focus timer work with tasks?', 'Pick a task or start a standalone Focus session from 15 to 90 minutes. When you close the notch, a subtle dot-matrix countdown stays floating beside the notch, and Insights logs completed focus time over the past seven days.'],
       ['How does Keep Awake and closed-lid mode work?', 'Open Keep Awake from the coffee icon, drag the ruler from 15 minutes up to 12 hours (or forever), and click Start. You can also auto-enable it during Focus sessions or keep an AC-plugged laptop awake with the lid closed. On battery, it turns off automatically at 15% for safety.'],
       ['Can I save links and drag files onto the notch?', 'Yes. Drop files or Snipping Tool captures onto the notch to park them on the File shelf, or drag any browser link onto the bar (or press Alt+B with a copied URL) to save it into Bookmarks with folders and tags.'],
-      ['Which AI coding agents can I monitor?', 'Clipdesk tracks local session activity from Claude Code, Codex, and Antigravity. When enabled in Settings -> AI agents, you can follow active steps, inspect token counts and line diffs, send replies, and Allow or Deny permission prompts directly in the notch.'],
+      ['Which AI coding agents can I monitor?', 'Clipdesk tracks local session activity from Claude Code, Codex, Grok Build, Devin, and Antigravity. When enabled in Settings -> AI agents, you can follow active steps, inspect token counts, line diffs, and comments, send replies, and Allow or Deny permission prompts directly in the notch.'],
     ],
   ],
   [
@@ -66,24 +67,23 @@ const faqGroups = [
     [
       ['Which versions of Windows can I use?', 'Clipdesk runs on 64-bit Windows 10 and Windows 11. No physical screen notch hardware is required.'],
       ['Can I use Clipdesk while gaming or on multiple monitors?', 'Yes. Enable Hide in fullscreen in Settings so games and presentations are never interrupted, choose a single display or All displays, and align the notch to the left, center, or right.'],
-      ['What stays on my computer?', <>Your tasks, notes, bookmarks, focus history, settings, and notification history stay stored locally on your Windows PC. Update checks against GitHub Releases and optional favicon or lyrics lookups only use the network when enabled. Read the <a href={repo + '/blob/main/PRIVACY.md'} target="_blank" rel="noopener noreferrer">privacy policy</a> for full details.</>],
+      ['What stays on my computer?', <>Your tasks, notes, bookmarks, focus history, settings, and notification history stay stored locally on your Windows PC. Optional favicon or lyrics lookups only use the network when enabled. Read our <Link href="/privacy/">privacy policy</Link> for full details.</>],
       ['Does Clipdesk read my Windows notifications by default?', 'No. Notification history is off until you turn it on in Settings and grant Windows access. You can exclude any app and keep message previews disabled.'],
     ],
   ],
   [
-    'Releases & licensing',
+    'Releases & support',
     [
-      ['Is Clipdesk really free with no account?', 'Yes. Clipdesk is completely free, requires no account or sign-in, contains zero ads or analytics tracking, and is open source under the MIT license.'],
-      ['How do I install and update Clipdesk?', <>Download the Windows installer from <a href={download}>GitHub Releases</a> or install from the Microsoft Store. Setup runs cleanly per user, adds Start Menu and Desktop shortcuts, preserves all local data across updates, and checks GitHub Releases automatically.</>],
-      ['Where can I report a bug or inspect the code?', <>Open an issue or browse the source code on the <a href={repo} target="_blank" rel="noopener noreferrer">Clipdesk GitHub repository</a> under the <a href={repo + '/blob/main/LICENSE'} target="_blank" rel="noopener noreferrer">MIT license</a>.</>],
+      ['Is Clipdesk really free with no account?', 'Yes. Clipdesk is completely free for Windows, requires no account or sign-in, and contains zero ads or analytics tracking.'],
+      ['How do I install and update Clipdesk?', <>Install Clipdesk directly from the <a href={download} target="_blank" rel="noopener noreferrer">Microsoft Store</a>. Updates roll out seamlessly while preserving all of your local tasks, notes, bookmarks, and settings.</>],
+      ['Where can I report a bug or request a feature?', <>Email us anytime at <a href={`mailto:${SUPPORT_EMAIL}?subject=Clipdesk%20Support`}>{SUPPORT_EMAIL}</a> with your Windows version and what happened.</>],
     ],
   ],
 ]
 
-function Actions({ dark = false, single = false }) {
+function Actions() {
   return <div className="actions">
-    <a className="button" href={download}><WindowsIcon/>Download for Windows</a>
-    {!single && <a className="button github" href={repo}><GithubIcon/>{dark ? 'Star on GitHub' : 'View on GitHub'}</a>}
+    <a className="button" href={download} target="_blank" rel="noopener noreferrer"><WindowsIcon/>Download for Windows</a>
   </div>
 }
 
@@ -161,7 +161,7 @@ function Hero() {
         <p>Clipdesk brings your music, tasks, files and AI agents to the top of your Windows 10 or 11 screen.</p>
         <Actions/>
         <div className="facts">
-          <span className="facts-group">Free to use <i>·</i> MIT licensed <i>·</i> Windows 10 &amp; 11</span>
+          <span className="facts-group">Free to use <i>·</i> Local &amp; private <i>·</i> Windows 10 &amp; 11</span>
           <i className="facts-sep" aria-hidden="true">·</i>
           <span className="facts-group"><Link href="/changelog/">Changelog</Link> <i>·</i> <a href="#pricing">See what’s included</a></span>
         </div>
@@ -328,10 +328,12 @@ function AgentsSpotlight() {
         <div className="spotlight-copy">
           <p className="feature-new">New</p>
           <h2 id="ai-agents-title">
-            <span className="visually-hidden">Claude Code, Codex, and Antigravity.</span>
+            <span className="visually-hidden">Claude Code, Codex, Grok Build, Devin, and Antigravity.</span>
             <span className="title-cycle" aria-hidden="true">
               <AgentName agent="claude" suffix="." />
               <AgentName agent="codex" suffix="." />
+              <AgentName agent="grok" suffix="." />
+              <AgentName agent="devin" suffix="." />
               <AgentName agent="antigravity" suffix="." />
             </span>
             <br />
@@ -401,7 +403,7 @@ export default function Home() {
     <Head>
       <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
       <title>Clipdesk | A Dynamic Island for Windows</title>
-      <meta name="description" content="A free, open-source Windows notch for tasks, music, files, notifications and coding agents. Download Clipdesk for Windows 10 and 11."/>
+      <meta name="description" content="A free Windows notch for tasks, music, files, notifications and coding agents. Download Clipdesk for Windows 10 and 11."/>
       <link rel="icon" href="/logo.png"/>
       <link rel="preload" as="image" href="/meadow.webp" fetchPriority="high"/>
     </Head>
@@ -416,13 +418,13 @@ export default function Home() {
           <ul>{features.map(([Icon,a,b],i)=><li key={a} data-reveal style={{'--delay':(i%4)*55+'ms'}}><Icon size={27} strokeWidth={1.65}/>{a}<br/>{b}</li>)}</ul>
         </section>
         <section id="pricing" className="band">
-          <div className="kicker" data-reveal>Open source</div>
+          <div className="kicker" data-reveal>Free forever</div>
           <h2 data-reveal>One free download.<br/>The whole app.</h2>
           <div className="license" data-reveal>
             <div className="label"><b>Clipdesk</b><span>No account · No ads · No tracking</span></div>
-            <p><strong>Free</strong> for Windows · MIT licensed</p>
+            <p><strong>Free</strong> for Windows · 100% local data</p>
             <ul>{included.map(item=><li key={item}><Check size={16} strokeWidth={2.5}/>{item}</li>)}</ul>
-            <Actions dark/>
+            <Actions/>
           </div>
         </section>
         <SponsorSection/>
@@ -430,8 +432,8 @@ export default function Home() {
           <div className="faq-intro" data-reveal>
             <h2 id="faq-title">A few things<br/><span>worth knowing.</span></h2>
             <p>Compatibility, privacy, and everything included in Clipdesk.</p>
-            <a className="changelog-text-link" href={repo + '/issues'} target="_blank" rel="noopener noreferrer">
-              <span>Ask us on GitHub</span>
+            <a className="changelog-text-link" href={`mailto:${SUPPORT_EMAIL}?subject=Clipdesk%20Question`}>
+              <span>Ask us by email</span>
               <ArrowUpRight size={15} strokeWidth={2} aria-hidden="true"/>
             </a>
           </div>

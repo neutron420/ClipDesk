@@ -84,6 +84,51 @@ test('Agent session parser handles Antigravity tags, Codex/Claude transcripts, d
     assert.equal(claude.plan, '3/3')
     assert.equal(claude.status, 'completed')
     assert.equal(claude.project, 'clipdesk')
+
+    // 4. Codex intermediate commentary captured without completing turn
+    const codexLive = parser.newSession('codex', 'codex-2', 1000)
+    parser.appendLines(codexLive, [
+      JSON.stringify({ type: 'event_msg', payload: { type: 'task_started', turn_id: 'T2' } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'user_message', message: 'Check status' } }),
+      JSON.stringify({ type: 'event_msg', payload: { type: 'item_completed', item: { type: 'AgentMessage', phase: 'commentary', content: [{ type: 'output_text', text: 'Inspecting hooks config first.' }] } } }),
+    ], 5000)
+    assert.equal(codexLive.status, 'working')
+    assert.equal(codexLive.commentary, 'Inspecting hooks config first.')
+    assert.equal(codexLive.turns?.length, 2)
+
+    // 5. Grok Build transcript + signals/summary metadata
+    const grok = parser.newSession('grok', 'grok-1', 1000)
+    parser.appendLines(grok, [
+      JSON.stringify({ _meta: 'grok-summary', cwd: 'C:\\proj\\grok-app' }),
+      JSON.stringify({ type: 'user_message', prompt: 'Refactor router' }),
+      JSON.stringify({ update: { sessionUpdate: 'tool_call', tool_name: 'edit', rawInput: { path: 'src/router.ts' } } }),
+      JSON.stringify({ update: { sessionUpdate: 'agent_message', text: 'Router updated cleanly.' }, status: 'completed' }),
+      JSON.stringify({ _meta: 'grok-signals', total_tokens: 910, lines_added: 8, lines_removed: 2 }),
+    ], 6000)
+    assert.equal(grok.label, 'Grok Build')
+    assert.equal(grok.project, 'grok-app')
+    assert.equal(grok.tokens, 910)
+    assert.equal(grok.added, 8)
+    assert.equal(grok.removed, 2)
+    assert.equal(grok.actions[0].verb, 'Edit')
+    assert.equal(grok.actions[0].target, 'src/router.ts')
+    assert.equal(grok.status, 'completed')
+    assert.equal(grok.answer, 'Router updated cleanly.')
+
+    // 6. Devin CLI meta.json + log.jsonl parsing
+    const devin = parser.newSession('devin', 'devin-1', 1000)
+    parser.appendLines(devin, [
+      JSON.stringify({ _meta: 'devin-meta', working_directory: 'C:\\work\\devin-repo' }),
+      JSON.stringify({ role: 'user', content: 'Run migration' }),
+      JSON.stringify({ tool_call_state: { tool_name: 'bash', tool_input: { command: 'npm run migrate' } } }),
+      JSON.stringify({ role: 'assistant', content: 'Migration passed.', final: true }),
+    ], 7000)
+    assert.equal(devin.label, 'Devin')
+    assert.equal(devin.project, 'devin-repo')
+    assert.equal(devin.actions[0].verb, 'Run')
+    assert.equal(devin.actions[0].target, 'npm run migrate')
+    assert.equal(devin.status, 'completed')
+    assert.equal(devin.answer, 'Migration passed.')
   } finally {
     h.cleanup()
   }

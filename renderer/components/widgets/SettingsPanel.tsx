@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bell, Bot, Heart, ChevronDown, LayoutGrid, type LucideIcon, PanelsTopLeft, Settings as Cog } from 'lucide-react'
+import { Bell, Bot, ChevronDown, ChevronLeft, ChevronRight, FolderOpen, Heart, LayoutGrid, type LucideIcon, PanelsTopLeft, Plus, Settings as Cog, X } from 'lucide-react'
 import { useAgentActivity, type AgentKind } from '../../hooks/useAgentActivity'
 import { useNotifications } from '../../hooks/useNotifications'
+import { pickCustomApp, useAllApps, useAppInfo, useTopApps } from '../../hooks/useTopApps'
+import { AppBarIcon } from './AppsRow'
 import { AppBrandIcon } from './AppBrandIcon'
 import { AgentMark } from './AgentMark'
 import type { DockSide } from '../notch/ViewSwitcher'
@@ -339,20 +341,171 @@ function AgentConnections() {
       setError(String(e).split('Error: ').pop() || 'Could not update hooks.')
     } finally { setBusy(false) }
   }
-  return <Group note="Connect adds local hooks to the agent’s config. Restart the agent, then review Codex hooks with /hooks. Disconnect removes Clipdesk hooks.">
-    {(['claude', 'codex', 'antigravity'] as const).map(kind => (
+  const hookAgents = ['claude', 'codex', 'grok', 'antigravity'] as const
+  const details: Record<(typeof hookAgents)[number], string> = {
+    claude: 'Messages after a tool call or at turn end',
+    codex: 'Queue the next prompt',
+    grok: 'Pre-tool approvals, post-tool replies & live steps',
+    antigravity: 'Queue at turn end · Approve in app',
+  }
+  const titles: Record<(typeof hookAgents)[number], string> = {
+    claude: 'Claude Code',
+    codex: 'Codex',
+    grok: 'Grok Build',
+    antigravity: 'Antigravity',
+  }
+  return <Group note="Connect adds local hooks to the agent’s config. Restart the agent, then review Codex/Grok hooks. Disconnect removes Clipdesk hooks.">
+    {hookAgents.map(kind => (
       <Row
         key={kind}
         icon={<AgentMark kind={kind} size={17} />}
-        title={{ claude: 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' }[kind]}
-        detail={kind === 'claude' ? 'Messages after a tool call or at turn end' : kind === 'codex' ? 'Queue the next prompt' : 'Queue at turn end · Approve in app'}>
+        title={titles[kind]}
+        detail={details[kind]}>
         <button disabled={busy} className="rounded-full bg-white/10 px-3 py-1 text-[11px] hover:bg-white/20 disabled:opacity-50" onClick={() => void configure(kind)}>
           {installed.includes(kind) ? 'Disconnect' : 'Connect'}
         </button>
       </Row>
     ))}
+    <Row
+      icon={<AgentMark kind="devin" size={17} />}
+      title="Devin"
+      detail="Auto-detected from ~/.devin/cli/sessions · Reply with devin --resume">
+      <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[10.5px] font-medium text-white/60">Auto</span>
+    </Row>
     {error && <p role="alert" className="p-2 text-[11px] text-red-300">{error}</p>}
   </Group>
+}
+
+function PinnedAppsManager({
+  favorites,
+  onChange,
+}: {
+  favorites: string[]
+  onChange: (next: string[]) => void
+}) {
+  const apps = useAppInfo(favorites)
+  const all = useAllApps()
+  const top = useTopApps(favorites.length === 0)
+  const [adding, setAdding] = useState(false)
+  const [query, setQuery] = useState('')
+  const ordered = favorites.flatMap((id) => apps.filter((a) => a.id === id))
+  const matches = (all ?? [])
+    .filter((a) => !favorites.includes(a.id) && (!query.trim() || a.name.toLowerCase().includes(query.trim().toLowerCase())))
+    .slice(0, 8)
+  const matchIcons = useAppInfo(adding ? matches.map((a) => a.id) : [])
+
+  const move = (idx: number, dir: -1 | 1) => {
+    const next = [...favorites]
+    const target = idx + dir
+    if (target < 0 || target >= next.length) return
+    ;[next[idx], next[target]] = [next[target], next[idx]]
+    onChange(next)
+  }
+
+  return (
+    <div className="space-y-1.5">
+      {ordered.length === 0 ? (
+        <div className="flex items-center justify-between gap-2 text-[11px] text-white/45">
+          <span>No custom apps pinned yet.</span>
+          {top && top.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onChange(top.slice(0, 4).map((a) => a.id))}
+              className="rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[10.5px] font-medium text-white/75 hover:bg-white/[0.15] hover:text-white"
+            >
+              Import top 4
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {ordered.map((app, i) => (
+            <div
+              key={app.id}
+              className="inline-flex h-[26px] items-center gap-1.5 rounded-[8px] border border-white/[0.08] bg-white/[0.06] pl-1.5 pr-1 text-[11px] text-white/85"
+            >
+              <AppBarIcon app={app} size={14} />
+              <span className="max-w-[96px] truncate">{app.name}</span>
+              <button
+                type="button"
+                disabled={i === 0}
+                aria-label={`Move ${app.name} left`}
+                onClick={() => move(i, -1)}
+                className="grid size-[15px] place-items-center rounded text-white/45 hover:bg-white/[0.1] hover:text-white disabled:opacity-20"
+              >
+                <ChevronLeft size={10} />
+              </button>
+              <button
+                type="button"
+                disabled={i === ordered.length - 1}
+                aria-label={`Move ${app.name} right`}
+                onClick={() => move(i, 1)}
+                className="grid size-[15px] place-items-center rounded text-white/45 hover:bg-white/[0.1] hover:text-white disabled:opacity-20"
+              >
+                <ChevronRight size={10} />
+              </button>
+              <button
+                type="button"
+                aria-label={`Remove ${app.name}`}
+                onClick={() => onChange(favorites.filter((id) => id !== app.id))}
+                className="grid size-[15px] place-items-center rounded text-white/45 hover:bg-red-500/25 hover:text-red-300"
+              >
+                <X size={10} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 pt-0.5">
+        <button
+          type="button"
+          onClick={() => setAdding((v) => !v)}
+          className="inline-flex h-[22px] items-center gap-1 rounded-full bg-white/[0.08] px-2.5 text-[10.5px] font-medium text-white/75 hover:bg-white/[0.14] hover:text-white"
+        >
+          <Plus size={10.5} />
+          {adding ? 'Close search' : 'Add from Start'}
+        </button>
+        <button
+          type="button"
+          onClick={() => void pickCustomApp().then((app) => app && !favorites.includes(app.id) && onChange([...favorites, app.id]))}
+          className="inline-flex h-[22px] items-center gap-1 rounded-full bg-white/[0.08] px-2.5 text-[10.5px] font-medium text-white/75 hover:bg-white/[0.14] hover:text-white"
+        >
+          <FolderOpen size={10.5} />
+          Browse .exe…
+        </button>
+      </div>
+      {adding && (
+        <div className="mt-1 space-y-1 rounded-[9px] border border-white/[0.08] bg-black/30 p-1.5">
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Type app name…"
+            className="w-full rounded-[6px] bg-white/[0.06] px-2 py-1 text-[11px] text-white outline-none placeholder:text-white/35"
+          />
+          <div className="flex max-h-[96px] flex-wrap gap-1 overflow-y-auto">
+            {matches.map((m) => {
+              const info = matchIcons.find((x) => x.id === m.id)
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => {
+                    onChange([...favorites, m.id])
+                    setAdding(false)
+                    setQuery('')
+                  }}
+                  className="inline-flex h-[23px] items-center gap-1.5 rounded-[7px] bg-white/[0.07] px-2 text-[11px] text-white/80 hover:bg-white/[0.16] hover:text-white"
+                >
+                  {info && <AppBarIcon app={info} size={13} />}
+                  <span className="max-w-[110px] truncate">{m.name}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  )
 }
 
 const SECTIONS: {
@@ -733,9 +886,21 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({ settings, onChange
               }
             />
           )}
+          {(settings.deskApps ?? 'most') === 'favorites' && (
+            <Row
+              title="Pinned apps"
+              detail="Add, remove, reorder or pick an .exe / shortcut"
+              below={
+                <PinnedAppsManager
+                  favorites={settings.favoriteApps ?? []}
+                  onChange={(ids) => set('favoriteApps', ids)}
+                />
+              }
+            />
+          )}
         </Group>
-        {(settings.deskApps ?? 'most') === 'favorites' && (
-          <p className="px-3 text-[10px] leading-snug text-white/35">Add favourites with + on the apps bar.</p>
+        {(settings.deskApps ?? 'most') === 'most' && (
+          <p className="px-3 text-[10px] leading-snug text-white/35">Click + right on the apps bar anytime to customize or add .exe apps.</p>
         )}
       </>
     ),

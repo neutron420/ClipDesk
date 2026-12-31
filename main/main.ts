@@ -6,6 +6,7 @@ import { registerIpc } from './ipc'
 import { stopBatteryIpc } from './ipc/battery'
 import { stopAudioIpc } from './ipc/audio'
 import { stopAgentActivityIpc } from './ipc/agentActivity'
+import { stopAppsIpc } from './ipc/apps'
 import { startNotifications, stopNotifications } from './notifications'
 import { startBookmarksShortcut, stopBookmarksShortcut } from './bookmarks'
 import { stopMediaIpc } from './ipc/media'
@@ -23,7 +24,7 @@ if (app.isPackaged && !app.requestSingleInstanceLock()) {
   app.quit()
 }
 
-const STRIP_HEIGHT = 500
+const STRIP_HEIGHT = 760
 
 // Glass captures the screen. Chromium's default Windows Graphics Capture path
 // makes Windows draw a yellow border around the captured screen (issue #7);
@@ -204,12 +205,14 @@ app.whenReady().then(() => {
 })
 
 app.on('before-quit', () => {
+  stopAppsIpc()
   stopSystemIpc()
   stopNotifications()
   stopBookmarksShortcut()
 })
 
 app.on('window-all-closed', () => {
+  stopAppsIpc()
   stopSystemIpc()
   stopSmtc()
   stopBatteryIpc()

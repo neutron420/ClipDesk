@@ -368,40 +368,40 @@ export const WorkspaceView: React.FC<WorkspaceViewProps> = ({
     >
       {/* CARD 1: Today's Tasks (Sage Paper #889F8E) */}
       {showTasks && (
-      <section className={`flex min-h-0 min-w-0 h-full flex-col rounded-[14px] border border-black/15 bg-gradient-to-b from-[#879E8D] to-[#90A796] px-3 pb-2.5 pt-1.5 text-[#141715] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${count === 4 ? 'flex-[1.55]' : 'w-full'}`}>
+      <section className={`flex min-h-0 min-w-0 h-full flex-col rounded-[14px] border border-black/15 bg-gradient-to-b from-[#879E8D] to-[#90A796] px-2.5 pb-2.5 pt-1.5 text-[#141715] shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] ${count === 4 ? 'flex-[1.55]' : 'w-full'}`}>
         <div className="mx-auto mb-1 h-[2.5px] w-[18px] shrink-0 rounded-full bg-black/20" aria-hidden />
 
         {/* Header */}
         <div className="mb-1.5 flex shrink-0 items-center justify-between gap-1">
-          <h2 className="whitespace-nowrap text-[12px] font-semibold tracking-[-0.015em] text-[#121513]">
+          <h2 className="min-w-0 truncate text-[11.5px] font-semibold tracking-[-0.015em] text-[#121513]">
             {dayOffset === 0 ? "Today's tasks" : dayOffset === 1 ? "Tomorrow's tasks" : `${fmtDayPill(selectedDate)} tasks`}
           </h2>
           <div className="flex shrink-0 items-center gap-0.5 text-[#141715]/75">
-            <Sun size={12} weight="duotone" className="mr-0.5 text-[#141715]/60" />
+            <Sun size={11} weight="duotone" className="text-[#141715]/60" />
             <button
               type="button"
               aria-label="Previous day"
               onClick={() => setDayOffset((d) => d - 1)}
-              className="grid h-[18px] w-[14px] place-items-center rounded hover:bg-black/10"
+              className="grid h-[18px] w-[13px] place-items-center rounded hover:bg-black/10"
             >
-              <CaretLeft size={10} weight="bold" />
+              <CaretLeft size={9.5} weight="bold" />
             </button>
             <button
               type="button"
               aria-label="Jump to today"
               onClick={() => setDayOffset(0)}
-              className="flex items-center gap-1 rounded-[6px] border border-black/10 bg-black/[0.06] px-1.5 py-[2px] text-[10px] font-medium hover:bg-black/[0.11]"
+              className="flex items-center gap-0.5 rounded-[6px] border border-black/10 bg-black/[0.06] px-1 py-[2px] text-[9.5px] font-medium hover:bg-black/[0.11]"
             >
-              <CalendarBlank size={10} weight="bold" />
+              <CalendarBlank size={9.5} weight="bold" />
               <span>{fmtDayPill(selectedDate)}</span>
             </button>
             <button
               type="button"
               aria-label="Next day"
               onClick={() => setDayOffset((d) => d + 1)}
-              className="grid h-[18px] w-[14px] place-items-center rounded hover:bg-black/10"
+              className="grid h-[18px] w-[13px] place-items-center rounded hover:bg-black/10"
             >
-              <CaretRight size={10} weight="bold" />
+              <CaretRight size={9.5} weight="bold" />
             </button>
           </div>
         </div>

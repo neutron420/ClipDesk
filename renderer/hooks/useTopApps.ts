@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 
 /** Mirrors TopApp in main/ipc/apps.ts. */
 export interface TopApp {
@@ -7,6 +7,8 @@ export interface TopApp {
   icon: string | null
 }
 
+const clientAppCache = new Map<string, TopApp>()
+
 /** The apps used most, by Windows' own count; asked for once per mount, while enabled. */
 export function useTopApps(enabled = true) {
   const [apps, setApps] = useState<TopApp[] | null>(null)
@@ -14,7 +16,10 @@ export function useTopApps(enabled = true) {
     if (!enabled) return
     window.bridge
       ?.invoke<TopApp[]>('apps:top')
-      .then(setApps)
+      .then((list) => {
+        for (const item of list) clientAppCache.set(item.id, item)
+        setApps(list)
+      })
       .catch(() => setApps([]))
   }, [enabled])
   return apps
@@ -34,24 +39,36 @@ export function useAllApps() {
 
 /** Names and icons for these app ids, looked up (and cached) by the main process. */
 export function useAppInfo(ids: string[]) {
-  const [apps, setApps] = useState<TopApp[]>([])
   const key = ids.join('|')
+  const cached = useMemo(
+    () => ids.flatMap((id) => (clientAppCache.has(id) ? [clientAppCache.get(id)!] : [])),
+    [key],
+  )
+  const [fetched, setFetched] = useState<TopApp[]>(cached)
+
   useEffect(() => {
-    if (!ids.length) return setApps([])
+    setFetched(cached)
+    const missing = ids.filter((id) => !clientAppCache.has(id))
+    if (!missing.length) return
     let cancelled = false
-    // A short wait, so typing in the picker does not ask on every keystroke.
     const timer = setTimeout(() => {
       window.bridge
-        ?.invoke<TopApp[]>('apps:describe', ids)
-        .then((list) => !cancelled && setApps(list))
+        ?.invoke<TopApp[]>('apps:describe', missing)
+        .then((list) => {
+          if (cancelled) return
+          for (const item of list) clientAppCache.set(item.id, item)
+          setFetched(ids.flatMap((id) => (clientAppCache.has(id) ? [clientAppCache.get(id)!] : [])))
+        })
         .catch(() => {})
-    }, 120)
+    }, 50)
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
   }, [key])
-  return apps
+
+  return fetched.length ? fetched : cached
 }
 
 export const launchApp = (id: string) => void window.bridge?.invoke('apps:launch', id)
+export const pickCustomApp = () => window.bridge?.invoke<TopApp | null>('apps:pick-file')

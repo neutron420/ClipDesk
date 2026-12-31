@@ -3,7 +3,7 @@
   "name": "clipdesk",
   "productName": "Clipdesk",
   "description": "Clipdesk is an app for Windows that gives you a notch, just like the Apple devices",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "author": "Ritesh Kumar Singh",
   "license": "MIT",
   "copyright": "Copyright © 2026 Ritesh Kumar Singh",
@@ -33,6 +33,7 @@
     "geist": "^1.7.2",
     "lucide-react": "^1.48.0",
     "motion": "^13.4.0",
+    "reicon-react": "^1.2.7",
     "tailwind-merge": "^3.7.0",
     "thinking-orbs": "^0.3.2"
   },

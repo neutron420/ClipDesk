@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
 import { Lock, LockOpen, Power } from 'lucide-react'
 import { DockSideContext, RailButton, railLabel, type DockSide } from './ViewSwitcher'
 
@@ -22,7 +22,7 @@ const LEAVE_MARGIN = 48
 const AWAY_STILL_MS = 260
 
 /** The notch's spring: silky smooth, crisp, barely overshoots. */
-const spring = { type: 'spring' as const, stiffness: 520, damping: 36, mass: 0.78 }
+const spring = { type: 'spring' as const, stiffness: 500, damping: 38, mass: 0.76 }
 
 /**
  * Motion animates numbers, not custom properties, so the notch radius cannot
@@ -46,6 +46,8 @@ interface NotchChassisProps {
   header?: (controls: { isPinned: boolean; togglePin: () => void; close: () => void }) => React.ReactNode
   /** Rendered only while expanded, below the top bar. */
   expandedContent?: React.ReactNode
+  /** Key identifying the active expanded view so content cross-fades cleanly between panels. */
+  viewKey?: string
   /** Must stay under STRIP_HEIGHT in main.ts, or the window clips it. */
   expandedWidth?: number
   expandedHeight?: number
@@ -138,6 +140,67 @@ const QuitButton: React.FC = () => (
 )
 
 /**
+ * Holds each view's own target box while cross-fading so outgoing large panels
+ * fade smoothly instead of snapping or squeezing as the notch resizes.
+ */
+const PanelStage: React.FC<{
+  width: number
+  height: number
+  top: number
+  padTop: number
+  onTypingChange: (typing: boolean) => void
+  children: React.ReactNode
+}> = ({ width, height, top, padTop, onTypingChange, children }) => {
+  const isPresent = useIsPresent()
+  const reduced = useReducedMotion()
+  const frozenSize = useRef({ width, height })
+  if (isPresent) {
+    frozenSize.current = { width, height }
+  }
+  const box = frozenSize.current
+
+  return (
+    <motion.div
+      initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4 }}
+      animate={
+        reduced
+          ? { opacity: 1, transition: { duration: 0.12 } }
+          : {
+              opacity: 1,
+              y: 0,
+              transition: {
+                opacity: { duration: 0.14, ease: [0.22, 1, 0.36, 1], delay: 0.05 },
+                y: { duration: 0.16, ease: [0.22, 1, 0.36, 1], delay: 0.05 },
+              },
+            }
+      }
+      exit={
+        reduced
+          ? { opacity: 0, transition: { duration: 0.06 } }
+          : {
+              opacity: 0,
+              transition: { duration: 0.065, ease: [0.4, 0, 1, 1] },
+            }
+      }
+      className={`absolute ${isPresent ? '' : 'pointer-events-none'}`}
+      onFocusCapture={(e) => { if (e.target.hasAttribute('data-agent-input')) onTypingChange(true) }}
+      onBlurCapture={() => onTypingChange(false)}
+      style={{
+        top,
+        left: '50%',
+        marginLeft: -box.width / 2,
+        width: box.width,
+        height: box.height,
+        padding: `${padTop}px ${PAD}px ${PAD}px`,
+        willChange: 'opacity, transform',
+      }}
+    >
+      {children}
+    </motion.div>
+  )
+}
+
+/**
  * The notch itself, drawn inside the full-width invisible strip window.
  *
  * Geometry lives here rather than in the BrowserWindow, so sizes and motion
@@ -148,6 +211,7 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   children,
   header,
   expandedContent,
+  viewKey,
   expandedWidth = 340,
   expandedHeight = 132,
   ambient,
@@ -298,38 +362,56 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
   const mainRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let lastSent = 0
+
     const report = () => {
       const element = shellRef.current
       if (!element) return
-
-      // The notch, and the dock under it when it is out.
+      lastSent = performance.now()
       const rects = parts()
         .map((el) => el.getBoundingClientRect())
         .map((rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height }))
       window.bridge?.send('notch:bounds', rects)
     }
 
+    const scheduleReport = () => {
+      const elapsed = performance.now() - lastSent
+      if (elapsed >= 48) {
+        if (timer) {
+          clearTimeout(timer)
+          timer = undefined
+        }
+        requestAnimationFrame(report)
+        return
+      }
+      if (!timer) {
+        timer = setTimeout(() => {
+          timer = undefined
+          report()
+        }, 48 - elapsed)
+      }
+    }
+
     report()
 
-    // The shell springs between sizes, so its bounds are only final once the
-    // animation settles; an observer catches every frame of that.
-    const observer = new ResizeObserver(report)
+    const observer = new ResizeObserver(scheduleReport)
+    const bodyMut = new MutationObserver(scheduleReport)
     if (shellRef.current) observer.observe(shellRef.current)
-    // The dock mounts and springs in a beat after opening; catch it once settled.
-    const late = setTimeout(report, 500)
-    // Popovers open and close without resizing the shell; observe DOM mutations
-    // and explicit dirty events so interactive bounds update immediately.
-    const rafReport = () => requestAnimationFrame(report)
-    const mut = new MutationObserver(rafReport)
-    mut.observe(document.body, { childList: true, subtree: true })
-    window.addEventListener('notch:bounds-dirty', rafReport)
-    const tick = isOpen ? setInterval(report, 250) : undefined
+    bodyMut.observe(document.body, { childList: true, subtree: false })
+    const late = setTimeout(report, 360)
+    const rootEl = shellRef.current
+    rootEl?.addEventListener('click', scheduleReport)
+    window.addEventListener('notch:bounds-dirty', scheduleReport)
+    const tick = isOpen ? setInterval(report, 300) : undefined
 
     return () => {
       observer.disconnect()
-      mut.disconnect()
-      window.removeEventListener('notch:bounds-dirty', rafReport)
+      bodyMut.disconnect()
+      rootEl?.removeEventListener('click', scheduleReport)
+      window.removeEventListener('notch:bounds-dirty', scheduleReport)
       clearTimeout(late)
+      if (timer) clearTimeout(timer)
       clearInterval(tick)
     }
   }, [isOpen, expandedWidth, expandedHeight, dockSide, belowSide, sliver, hudActive, agentActive, bellActive, bookmarkToastActive, linkDropActive])
@@ -478,32 +560,18 @@ export const NotchChassis: React.FC<NotchChassisProps> = ({
           )}
         </motion.div>
 
-        <AnimatePresence>
+        <AnimatePresence initial={false}>
           {isOpen && expandedContent && (
-            <motion.div
-              // No blur: a filter repaints the whole content every frame and stuttered.
-              initial={{ opacity: 0, scale: 0.97 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.1 } }}
-              transition={{ ...spring, opacity: { duration: 0.1 } }}
-              // Laid out once at the open size, centred, and only uncovered as
-              // the shell springs around it. Sized by the shell instead, it was
-              // laid out and repainted on every frame of the spring.
-              className="absolute"
-              onFocusCapture={e => { if (e.target.hasAttribute('data-agent-input')) setTyping(true) }}
-              onBlurCapture={() => setTyping(false)}
-              style={{
-                top: header ? BAR_OPEN : 6,
-                left: '50%',
-                marginLeft: -expandedWidth / 2,
-                width: expandedWidth,
-                height: expandedHeight - (header ? BAR_OPEN : 6),
-                padding: `${header ? PAD_TOP : 2}px ${PAD}px ${PAD}px`,
-                willChange: 'opacity, transform',
-              }}
+            <PanelStage
+              key={viewKey ?? 'expanded'}
+              width={expandedWidth}
+              height={expandedHeight - (header ? BAR_OPEN : 6)}
+              top={header ? BAR_OPEN : 6}
+              padTop={header ? PAD_TOP : 2}
+              onTypingChange={setTyping}
             >
               {expandedContent}
-            </motion.div>
+            </PanelStage>
           )}
         </AnimatePresence>
       </motion.main>

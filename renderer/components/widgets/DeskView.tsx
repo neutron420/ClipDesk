@@ -24,8 +24,8 @@ import {
 import type { Timer } from '../../hooks/useTimer'
 
 /** Kanban Desk dimensions inside Clipdesk's compact notch strip. */
-export const DESK_WIDTH = CHROME_X + 696
-export const DESK_HEIGHT = CHROME_Y + 276
+export const DESK_WIDTH = CHROME_X + 648
+export const DESK_HEIGHT = CHROME_Y + 244
 
 const stop = (event: React.SyntheticEvent) => event.stopPropagation()
 
@@ -400,7 +400,7 @@ export const DeskView: React.FC<DeskViewProps> = ({ tasks, timer, minutes }) => 
   const timerActive = timer.isRunning || paused
 
   return (
-    <div className="flex h-full flex-col gap-2.5" onClick={stop}>
+    <div className="flex h-full flex-col gap-2" onClick={stop}>
       {/* Compact Upcoming Header + Focus pill + Day Navigation */}
       <div className="flex shrink-0 items-center justify-between gap-2 px-0.5">
         <div className="flex items-baseline gap-2.5">
@@ -490,7 +490,7 @@ export const DeskView: React.FC<DeskViewProps> = ({ tasks, timer, minutes }) => 
       </div>
 
       {/* 4-Column Kanban Grid */}
-      <div className="grid min-h-0 flex-1 grid-cols-4 gap-2.5">
+      <div className="grid min-h-0 flex-1 grid-cols-4 gap-2">
         {columns.map((col) => {
           const items = tasksFor(col)
           const openCount = items.filter((t) => !t.done).length
@@ -507,7 +507,7 @@ export const DeskView: React.FC<DeskViewProps> = ({ tasks, timer, minutes }) => 
               initial={false}
               animate={{ scale: isDrop ? 1.01 : 1 }}
               transition={{ duration: 0.12 }}
-              className={`flex min-h-0 flex-col rounded-[14px] px-3 py-2.5 transition-colors ${
+              className={`flex min-h-0 flex-col rounded-[14px] px-2.5 py-2 transition-colors ${
                 isToday
                   ? `border border-black/15 bg-[#90A895] shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] ${
                       isDrop ? 'ring-2 ring-white/65' : ''

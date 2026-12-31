@@ -2,6 +2,8 @@ const agents = {
   claude: ['Claude Code', '/claude-mascot.svg'],
   codex: ['Codex', '/chatgpt.png'],
   antigravity: ['Antigravity', '/antigravity.png'],
+  grok: ['Grok Build', '/grok.svg'],
+  devin: ['Devin', '/devin.svg'],
 }
 
 export function AgentName({ agent, suffix = '' }) {

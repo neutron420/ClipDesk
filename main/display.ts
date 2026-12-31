@@ -68,8 +68,8 @@ export function syncNotchWindows() {
     const id = String(display.id)
     // The work area, not the whole screen: a taskbar on the top (or a side)
     // takes its strip, and the notch sits below it instead of over it.
-    const { x, y, width } = display.workArea
-    const bounds = { x, y, width, height: stripHeight }
+    const { x, y, width, height } = display.workArea
+    const bounds = { x, y, width, height: Math.min(stripHeight, height) }
     const win = windows.get(id) ?? spare.pop() ?? createWindow(bounds)
     windows.set(id, win)
     const current = win.getBounds()

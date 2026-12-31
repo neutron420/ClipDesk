@@ -16,7 +16,7 @@ process.env.CODEX_HOME = path.join(root, '.codex')
 process.env.CLAUDE_CONFIG_DIR = path.join(root, '.claude')
 globalThis.agentTest = { root, handlers, settings }
 const mocks = {
-  electron: 'export const app={getPath:()=>globalThis.agentTest.root,getAppPath:()=>process.cwd()}, BrowserWindow={getAllWindows:()=>[]}, ipcMain={handle:(key,fn)=>globalThis.agentTest.handlers.set(key,fn)}, dialog={showMessageBox:async()=>({response:1})}',
+  electron: 'export const app={getPath:()=>globalThis.agentTest.root,getAppPath:()=>process.cwd()}, BrowserWindow={getAllWindows:()=>[]}, ipcMain={handle:(key,fn)=>globalThis.agentTest.handlers.set(key,fn)}, dialog={showMessageBox:async()=>({response:1})}, clipboard={writeText:()=>{}}',
   os: 'export default {homedir:()=>globalThis.agentTest.root}',
   '../store': 'export const readStore=()=>globalThis.agentTest',
   './media': 'export const USER32=""',
@@ -45,12 +45,18 @@ const write = (file, ...rows) => {
 const codex = randomUUID()
 const claude = randomUUID()
 const ag = randomUUID()
+const grok = randomUUID()
+const devin = randomUUID()
 const codexFile = path.join(root,'.codex','sessions','2026','01','01','rollout-2026-' + codex + '.jsonl')
 const claudeFile = path.join(root,'.claude','projects','example',claude + '.jsonl')
 const agFile = path.join(root,'.gemini','antigravity-cli','brain',ag,'.system_generated','logs','transcript.jsonl')
+const grokFile = path.join(root,'.grok','sessions','repo',grok,'updates.jsonl')
+const devinFile = path.join(root,'.devin','cli','sessions',devin,'log.jsonl')
 const c = 'codex:' + codex
 const a = 'antigravity:' + ag
 const cl = 'claude:' + claude
+const g = 'grok:' + grok
+const d = 'devin:' + devin
 
 test('Simultaneous sessions, incremental transcripts and local hook round trips', async t => {
   t.after(() => {
@@ -67,8 +73,10 @@ test('Simultaneous sessions, incremental transcripts and local hook round trips'
     {type:'assistant',message:{content:[{type:'tool_use',name:'Bash',input:{command:'npm test'}}]}},
     {type:'user',toolUseResult:{structuredPatch:[{lines:['+a','-b']}]}})
   write(agFile,{type:'USER_INPUT',content:'Check files'}, {type:'PLANNER_RESPONSE',tool_calls:[{name:'view_file',args:{AbsolutePath:'file.ts'}}]})
+  write(grokFile,{type:'user_message',prompt:'Check auth'},{update:{sessionUpdate:'tool_call',tool_name:'edit',rawInput:{path:'auth.ts'}}})
+  write(devinFile,{role:'user',content:'Fix lint'},{tool_call_state:{tool_name:'bash',tool_input:{command:'npm run lint'}}})
   app.registerAgentActivityIpc()
-  await until(() => call('get').sessions.length === 3)
+  await until(() => call('get').sessions.length === 5)
   assert.equal(get(c).plan,'2/2')
   assert.equal(get(c).prompt,'Edit file')
   assert.equal(get(c).tokens,1245)
@@ -77,6 +85,8 @@ test('Simultaneous sessions, incremental transcripts and local hook round trips'
   assert.equal(get(cl).actions[0].target,'npm test')
   assert.equal(get(cl).added,1)
   assert.equal(get(a).actions[0].target,'file.ts')
+  assert.equal(get(g).actions[0].target,'auth.ts')
+  assert.equal(get(d).actions[0].target,'npm run lint')
   if (process.platform === 'win32') {
     const config = path.join(root,'.claude','settings.json')
     write(config,{theme:'dark',hooks:{Stop:[{hooks:[{command:'other'}]}]}})
@@ -121,13 +131,19 @@ test('Simultaneous sessions, incremental transcripts and local hook round trips'
     assert.equal(await timeout,null)
     settings.askAgents=true
     await cli('antigravity',ag,'SessionStart')
+    await cli('grok',grok,'SessionStart')
     call('action',a,'send','Do not deliver',get(a).startedAt)
     call('action',a,'cancel')
     assert.equal(await cli('antigravity',ag,'Stop'),null)
-    for (const id of [c,cl,a]) call('action',id,'send','Continue ' + id,get(id).startedAt)
+    for (const id of [c,cl,a,g]) call('action',id,'send','Continue ' + id,get(id).startedAt)
     assert.deepEqual(await cli('codex',codex,'Stop',{turn_id:'T'}),{decision:'block',reason:'Continue ' + c})
     assert.equal((await cli('claude',claude,'PostToolUse')).hookSpecificOutput.additionalContext,'Continue ' + cl)
     assert.deepEqual(await cli('antigravity',ag,'Stop'),{decision:'continue',reason:'Continue ' + a})
+    assert.equal((await cli('grok',grok,'PostToolUse')).hookSpecificOutput.additionalContext,'Continue ' + g)
+    const grokPerm = cli('grok',grok,'PreToolUse',{tool_name:'Bash',tool_input:{command:'npm test'}})
+    const gq = await until(()=>get(g).question)
+    await call('decide',gq.id,'allow')
+    assert.equal((await grokPerm).hookSpecificOutput.permissionDecision,'allow')
     assert.equal(await cli('antigravity',ag,'Stop'),null)
     for (const kind of bridge.agents) call('configure',kind,false)
     assert.deepEqual(JSON.parse(fs.readFileSync(config)),{theme:'dark',hooks:{Stop:[{hooks:[{command:'other'}]}]}})
@@ -136,10 +152,14 @@ test('Simultaneous sessions, incremental transcripts and local hook round trips'
   write(codexFile,{type:'event_msg',payload:{type:'task_complete',last_agent_message:'Finished'}})
   write(claudeFile,{type:'assistant',message:{content:[{type:'text',text:'Updated'}],stop_reason:'end_turn'}})
   write(agFile,{type:'PLANNER_RESPONSE',status:'DONE',source:'MODEL',content:'Checked'})
+  write(grokFile,{update:{sessionUpdate:'agent_message',text:'Grok done'},status:'completed'})
+  write(devinFile,{role:'assistant',content:'Devin done',final:true})
   await until(()=>call('get').sessions.every(s=>s.status==='completed'))
   assert.equal(get(c).answer,'Finished')
   assert.equal(get(cl).answer,'Updated')
   assert.equal(get(a).answer,'Checked')
+  assert.equal(get(g).answer,'Grok done')
+  assert.equal(get(d).answer,'Devin done')
   settings.showAgentActivity=false
   await until(()=>!call('get').sessions.length)
 })

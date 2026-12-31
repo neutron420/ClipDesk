@@ -2,7 +2,7 @@ import Head from 'next/head'
 import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { AgentName } from '../components/AgentName'
-import { DOWNLOAD_URL, REPO_URL, STORE_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
+import { DOWNLOAD_URL, STORE_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
 
 const faqSchema = {
   '@context': 'https://schema.org',
@@ -10,10 +10,10 @@ const faqSchema = {
   mainEntity: [
     {
       '@type': 'Question',
-      name: 'Does Clipdesk show Claude Code, Codex, and Antigravity in the Windows notch?',
+      name: 'Does Clipdesk show Claude Code, Codex, Grok Build, Devin, and Antigravity in the Windows notch?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Yes. Clipdesk shows active sessions from Claude Code, Codex, and Antigravity in a compact status bar at the top edge of Windows 10 and Windows 11, including the current step, lines changed, token count, permission prompts, and replies.',
+        text: 'Yes. Clipdesk shows active sessions from Claude Code, Codex, Grok Build, Devin, and Antigravity in a compact status bar at the top edge of Windows 10 and Windows 11, including the current step, lines changed, token count, permission prompts, comments, and replies.',
       },
     },
     {
@@ -21,15 +21,15 @@ const faqSchema = {
       name: 'How do I get notified when an AI coding agent finishes or needs permission on Windows?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Enable Claude Code, Codex, or Antigravity under Settings -> AI agents inside Clipdesk. When a turn starts or pauses for approval, the closed notch pill displays an indicator and expands automatically when a question needs your decision.',
+        text: 'Enable Claude Code, Codex, Grok Build, Devin, or Antigravity under Settings -> AI agents inside Clipdesk. When a turn starts or pauses for approval, the closed notch pill displays an indicator and expands automatically when a question needs your decision.',
       },
     },
     {
       '@type': 'Question',
-      name: 'Can I approve Claude Code or Codex commands directly from the notch?',
+      name: 'Can I approve Claude Code, Codex, or Grok Build commands directly from the notch?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'Yes. Turn on Ask me in the notch in Settings -> AI agents to answer Bash, PowerShell, Edit, Write, MultiEdit, and apply_patch requests with Allow, Always (when Claude Code suggests a project rule), or Deny right in the bar.',
+        text: 'Yes. Turn on Ask me in the notch in Settings -> AI agents to answer Bash, PowerShell, Edit, Write, MultiEdit, apply_patch, and Grok PreToolUse requests with Allow, Always (when supported), or Deny right in the bar.',
       },
     },
     {
@@ -45,7 +45,7 @@ const faqSchema = {
       name: 'Do I have to configure JSON hooks manually?',
       acceptedAnswer: {
         '@type': 'Answer',
-        text: 'No. Flipping an agent switch in Clipdesk Settings automatically inserts only Clipdesk hook entries into Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json), or Antigravity (~/.gemini/config/hooks.json), leaving your existing hooks untouched.',
+        text: 'No. Flipping an agent switch in Clipdesk Settings automatically inserts only Clipdesk hook entries into Claude Code (~/.claude/settings.json), Codex (~/.codex/hooks.json), Grok Build (~/.grok/hooks/clipdesk.json), or Antigravity (~/.gemini/config/hooks.json), leaving your existing hooks untouched.',
       },
     },
     {
@@ -90,10 +90,10 @@ export default function ClaudeCodeNotificationsPage() {
     <>
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-        <title>Claude Code, Codex &amp; Antigravity in your Windows notch | Clipdesk</title>
+        <title>Claude Code, Codex, Grok Build, Devin &amp; Antigravity in your Windows notch | Clipdesk</title>
         <meta
           name="description"
-          content="Follow live Claude Code, Codex, and Antigravity sessions, approve tool commands, view lines changed and tokens, and reply from the Clipdesk Windows notch."
+          content="Follow live Claude Code, Codex, Grok Build, Devin, and Antigravity sessions, approve commands, view lines changed and tokens, read comments, and reply from the Clipdesk Windows notch."
         />
         <link rel="icon" href="/logo.png" />
         <link rel="preload" as="image" href="/shots/agents-spotlight.jpg" fetchPriority="high" />
@@ -117,7 +117,8 @@ export default function ClaudeCodeNotificationsPage() {
             <article className="article-main">
               <header>
                 <h1>
-                  <AgentName agent="claude" suffix="," /> <AgentName agent="codex" /> &amp;{' '}
+                  <AgentName agent="claude" suffix="," /> <AgentName agent="codex" suffix="," />{' '}
+                  <AgentName agent="grok" suffix="," /> <AgentName agent="devin" /> &amp;{' '}
                   <AgentName agent="antigravity" /> in your Windows notch
                 </h1>
               </header>
@@ -125,15 +126,15 @@ export default function ClaudeCodeNotificationsPage() {
               <div className="article-prose">
                 <p>
                   Clipdesk keeps a one-line readout of every coding agent running on your Windows PC at the top edge
-                  of your screen: what you asked, the tool step it is on, lines changed, and tokens used. When Claude
-                  Code or Codex asks before running a command or editing a file, you can approve it or send a follow-up
-                  without leaving your editor or browser.
+                  of your screen: what you asked, the tool step it is on, lines changed, comments, and tokens used. When
+                  Claude Code, Codex, or Grok Build asks before running a command or editing a file, you can approve it
+                  or send a follow-up without leaving your editor or browser.
                 </p>
 
                 <p>
                   <strong>In short:</strong> Flip the switches in Clipdesk and your hooks are configured locally over a
-                  private Windows named pipe. No account, no API key, and nothing uploaded. Clipdesk is free and MIT
-                  open source for Windows 10 and Windows 11.
+                  private Windows named pipe. No account, no API key, and nothing uploaded. Clipdesk is free for
+                  Windows 10 and Windows 11.
                 </p>
 
                 <img
@@ -152,8 +153,8 @@ export default function ClaudeCodeNotificationsPage() {
                 <ul>
                   <li>
                     <strong>Who and what</strong>: the active agent badge (<strong>Claude</strong>,{' '}
-                    <strong>Codex</strong>, or <strong>Antigravity</strong>) beside the prompt you gave it and live
-                    elapsed timer.
+                    <strong>Codex</strong>, <strong>Grok Build</strong>, <strong>Devin</strong>, or{' '}
+                    <strong>Antigravity</strong>) beside the prompt you gave it and live elapsed timer.
                   </li>
                   <li>
                     <strong>Lines changed</strong>: added and removed line count for the current turn, shown right in
@@ -173,9 +174,9 @@ export default function ClaudeCodeNotificationsPage() {
                     expand past actions without crowding the bar.
                   </li>
                   <li>
-                    <strong>Several sessions</strong>: multiple runs across Claude Code, Codex, and Antigravity each
-                    get a switchable chip at the top of the bar, with a quick toggle between live sessions and recent
-                    history.
+                    <strong>Several sessions</strong>: multiple runs across Claude Code, Codex, Grok Build, Devin, and
+                    Antigravity each get a switchable chip at the top of the bar, with a quick toggle between live
+                    sessions and recent history.
                   </li>
                 </ul>
 
@@ -250,24 +251,40 @@ export default function ClaudeCodeNotificationsPage() {
                   loading="lazy"
                 />
 
+                <h2 id="grok-build">Grok Build in the notch</h2>
+                <p>
+                  Turn on <strong>Grok Build</strong> in <strong>Settings › AI agents</strong> and Clipdesk writes its
+                  local hook config to <code>~/.grok/hooks/clipdesk.json</code> alongside reading your{' '}
+                  <code>~/.grok</code> session transcripts. Active tool calls, <code>PreToolUse</code> permission
+                  prompts, comments, and replies stream live in the bar just like Claude Code.
+                </p>
+
+                <h2 id="devin">Devin session monitoring</h2>
+                <p>
+                  Enable <strong>Devin</strong> in <strong>Settings › AI agents</strong> to follow local Devin CLI and
+                  autonomous task runs right from the top edge of your screen, complete with live plan step indicators,
+                  commentary drawer, line diff counters, and an inline <strong>Reply to Devin</strong> prompt box.
+                </p>
+
                 <h2>Set it up</h2>
                 <p>Clipdesk wires up the local hooks for you in four quick steps:</p>
                 <ol>
                   <li>
-                    <a href={DOWNLOAD_URL}>Download Clipdesk</a> for Windows 10 or Windows 11 (or install it from the{' '}
+                    <a href={DOWNLOAD_URL}>Download Clipdesk</a> for Windows 10 or Windows 11 from the{' '}
                     <a href={STORE_URL} target="_blank" rel="noopener noreferrer">
                       Microsoft Store
                     </a>
-                    ).
+                    .
                   </li>
                   <li>
                     Open the notch, go to <strong>Settings › AI agents</strong>, and turn on{' '}
-                    <strong>Claude Code</strong>, <strong>Codex</strong>, or <strong>Antigravity</strong>.
+                    <strong>Claude Code</strong>, <strong>Codex</strong>, <strong>Grok Build</strong>,{' '}
+                    <strong>Devin</strong>, or <strong>Antigravity</strong>.
                   </li>
                   <li>
                     Clipdesk writes only its own hook entries into <code>~/.claude/settings.json</code> (Claude Code),{' '}
-                    <code>~/.codex/hooks.json</code> (Codex), or <code>~/.gemini/config/hooks.json</code>{' '}
-                    (Antigravity), leaving all of your existing settings intact.
+                    <code>~/.codex/hooks.json</code> (Codex), <code>~/.grok/hooks/clipdesk.json</code> (Grok Build), or{' '}
+                    <code>~/.gemini/config/hooks.json</code> (Antigravity), leaving all existing settings intact.
                   </li>
                   <li>
                     Optional: turn on <strong>Ask me in the notch</strong> if you want shell and file-edit approvals to
@@ -303,10 +320,10 @@ export default function ClaudeCodeNotificationsPage() {
 
                 <h2>Questions</h2>
 
-                <h3>Does Clipdesk show Claude Code, Codex, and Antigravity in the Windows notch?</h3>
+                <h3>Does Clipdesk show Claude Code, Codex, Grok Build, Devin, and Antigravity in the Windows notch?</h3>
                 <p>
-                  Yes. Clipdesk supports live multi-session monitoring across all three agents at the top of Windows 10
-                  and Windows 11, complete with separate agent icons, diffs, and token counts.
+                  Yes. Clipdesk supports live multi-session monitoring across all five agents at the top of Windows 10
+                  and Windows 11, complete with separate agent icons, diffs, comments, and token counts.
                 </p>
 
                 <h3>How do I get notified when an AI coding agent finishes or needs permission on Windows?</h3>
@@ -339,11 +356,7 @@ export default function ClaudeCodeNotificationsPage() {
                 <h3>Does Clipdesk upload my code, diffs, or prompts anywhere?</h3>
                 <p>
                   Never. All agent tracking, diff counters, and session history remain strictly on your local disk. Read
-                  the{' '}
-                  <a href={REPO_URL + '/blob/main/PRIVACY.md'} target="_blank" rel="noopener noreferrer">
-                    privacy policy
-                  </a>{' '}
-                  for complete details.
+                  the <Link href="/privacy/">privacy policy</Link> for complete details.
                 </p>
 
                 <h3>Does it work on multiple monitors or standard Windows screens?</h3>
@@ -354,19 +367,15 @@ export default function ClaudeCodeNotificationsPage() {
 
                 <h2>Get Clipdesk</h2>
                 <p>
-                  <a href={DOWNLOAD_URL}>Download Clipdesk free</a> for Windows 10 and 11 (MIT open source), install via
-                  the{' '}
+                  <a href={DOWNLOAD_URL} target="_blank" rel="noopener noreferrer">Download Clipdesk free</a> for Windows 10
+                  and 11 from the{' '}
                   <a href={STORE_URL} target="_blank" rel="noopener noreferrer">
                     Microsoft Store
-                  </a>
-                  , inspect the source on{' '}
-                  <a href={REPO_URL} target="_blank" rel="noopener noreferrer">
-                    GitHub
                   </a>
                   , or <Link href="/#tour">tour the rest of the workspace</Link> including Focus sessions, Keep Awake,
                   File shelf, and Bookmarks.
                 </p>
-                <p className="article-updated">Last updated December 21, 2026.</p>
+                <p className="article-updated">Last updated December 31, 2026.</p>
               </div>
 
               <SidebarCta mobileEnd />

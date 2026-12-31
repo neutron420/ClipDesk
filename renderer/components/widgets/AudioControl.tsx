@@ -1,13 +1,149 @@
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { AnimatePresence, motion } from 'motion/react'
-import { Check, Headphones, Speaker, Sun, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { AnimatePresence, animate, motion, useMotionValue, useTransform } from 'motion/react'
+import { Check, Speaker } from 'lucide-react'
+import { Headphones, Sun, VolumeCross, VolumeHigh, VolumeLow } from 'reicon-react'
 import { DockSideContext, RailButton, type DockSide } from '../notch/ViewSwitcher'
 import type { HudState } from '../../hooks/useHud'
 
 const spring = { type: 'spring' as const, stiffness: 400, damping: 30 }
 const POPOVER_WIDTH = 238
 const VIEWPORT_PAD = 8
+
+/**
+ * Tactile Apple-style pointer slider with fractional 60fps fill + spring smoothing
+ * on jumps/hardware changes and zero native browser range artifacts.
+ */
+const SmoothSlider: React.FC<{
+  value: number
+  onChange: (level: number) => void
+  fillColor: string
+  ariaLabel: string
+}> = ({ value, onChange, fillColor, ariaLabel }) => {
+  const trackRef = useRef<HTMLDivElement>(null)
+  const draggingRef = useRef(false)
+  const [active, setActive] = useState(false)
+  const [hovered, setHovered] = useState(false)
+  const pct = useMotionValue(value)
+  const widthPct = useTransform(pct, (v) => `${Math.min(100, Math.max(0, v))}%`)
+  const lastCommitted = useRef(value)
+
+  useEffect(() => {
+    if (draggingRef.current) return
+    lastCommitted.current = value
+    const controls = animate(pct, value, {
+      type: 'spring',
+      stiffness: 460,
+      damping: 36,
+      mass: 0.55,
+    })
+    return () => controls.stop()
+  }, [value, pct])
+
+  const ratioFromClientX = (clientX: number) => {
+    const rect = trackRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0) return value
+    return Math.min(100, Math.max(0, ((clientX - rect.left) / rect.width) * 100))
+  }
+
+  const commit = (raw: number) => {
+    const rounded = Math.round(raw)
+    if (rounded !== lastCommitted.current) {
+      lastCommitted.current = rounded
+      onChange(rounded)
+    }
+  }
+
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
+    e.preventDefault()
+    draggingRef.current = true
+    setActive(true)
+    e.currentTarget.setPointerCapture(e.pointerId)
+    const raw = ratioFromClientX(e.clientX)
+    animate(pct, raw, { type: 'spring', stiffness: 620, damping: 42, mass: 0.45 })
+    commit(raw)
+  }
+
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return
+    e.stopPropagation()
+    const raw = ratioFromClientX(e.clientX)
+    pct.set(raw)
+    commit(raw)
+  }
+
+  const endDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return
+    e.stopPropagation()
+    draggingRef.current = false
+    setActive(false)
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+  }
+
+  return (
+    <div
+      ref={trackRef}
+      role="slider"
+      tabIndex={0}
+      aria-label={ariaLabel}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(value)}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onWheel={(e) => {
+        e.stopPropagation()
+        const delta = e.deltaY < 0 ? 3 : -3
+        const next = Math.min(100, Math.max(0, Math.round(value) + delta))
+        commit(next)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+          e.preventDefault()
+          commit(Math.min(100, value + 2))
+        } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+          e.preventDefault()
+          commit(Math.max(0, value - 2))
+        } else if (e.key === 'Home') {
+          e.preventDefault()
+          commit(0)
+        } else if (e.key === 'End') {
+          e.preventDefault()
+          commit(100)
+        }
+      }}
+      className="relative flex h-[20px] min-w-0 flex-1 cursor-pointer touch-none select-none items-center px-[5px] outline-none"
+    >
+      <div
+        className={`relative w-full overflow-hidden rounded-full bg-white/[0.13] transition-[height] duration-150 ${
+          active || hovered ? 'h-[7px]' : 'h-[5.5px]'
+        }`}
+      >
+        <motion.div
+          className="h-full rounded-full"
+          style={{ width: widthPct, backgroundColor: fillColor }}
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-x-[5px] top-1/2 -translate-y-1/2">
+        <motion.div
+          animate={{ scale: active ? 1.15 : hovered ? 1 : 0.85 }}
+          transition={{ type: 'spring', stiffness: 520, damping: 32 }}
+          className="h-[12px] w-[12px] -translate-x-1/2 rounded-full shadow-[0_1px_4px_rgba(0,0,0,0.55),0_0_0_1px_rgba(0,0,0,0.18)]"
+          style={{ left: widthPct, position: 'relative', backgroundColor: '#ffffff' }}
+        />
+      </div>
+    </div>
+  )
+}
 
 const isHeadphoneName = (name: string) => /headphone|headset|buds|airpod|wh-/i.test(name)
 
@@ -137,12 +273,12 @@ export const AudioControl: React.FC<{
 
   const activeIsHeadphones = Boolean(state.activeDevice && isHeadphoneName(state.activeDevice.name))
   const DockIcon = state.muted
-    ? VolumeX
+    ? VolumeCross
     : activeIsHeadphones
       ? Headphones
       : state.volume < 50
-        ? Volume1
-        : Volume2
+        ? VolumeLow
+        : VolumeHigh
 
   const popoverNode = (
     <AnimatePresence>
@@ -183,7 +319,7 @@ export const AudioControl: React.FC<{
                   : 'bg-white/[0.08] text-white/70 hover:bg-white/[0.14] hover:text-white'
               }`}
             >
-              {state.muted ? <VolumeX size={10} /> : <Volume2 size={10} />}
+              {state.muted ? <VolumeCross size={10.5} weight="Outline" /> : <VolumeHigh size={10.5} weight="Outline" />}
               {state.muted ? 'Muted' : 'Mute'}
             </button>
           </div>
@@ -199,26 +335,13 @@ export const AudioControl: React.FC<{
               }}
               className={`shrink-0 transition-colors ${state.muted ? 'text-[#FF453A]' : 'text-white/75 hover:text-white'}`}
             >
-              {state.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
+              {state.muted ? <VolumeCross size={13.5} weight="Outline" /> : <VolumeHigh size={13.5} weight="Outline" />}
             </button>
-            <input
-              type="range"
-              min={0}
-              max={100}
+            <SmoothSlider
               value={state.muted ? 0 : state.volume}
-              aria-label="System volume"
-              onMouseDown={(e) => e.stopPropagation()}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => e.stopPropagation()}
-              onInput={(e) => {
-                e.stopPropagation()
-                onVolume(Number((e.target as HTMLInputElement).value))
-              }}
-              onChange={(e) => {
-                e.stopPropagation()
-                onVolume(Number(e.target.value))
-              }}
-              className="h-[4px] min-w-0 flex-1 cursor-pointer accent-white"
+              onChange={onVolume}
+              fillColor="#ffffff"
+              ariaLabel="System volume"
             />
             <span className="w-[30px] shrink-0 text-right text-[10.5px] font-semibold tabular-nums text-white/70">
               {state.muted ? '0%' : `${state.volume}%`}
@@ -228,25 +351,12 @@ export const AudioControl: React.FC<{
           {/* Brightness slider (when WMI display brightness is supported) */}
           {state.brightness !== null && (
             <div className="mt-1.5 flex items-center gap-2 rounded-[10px] bg-white/[0.05] px-2.5 py-2">
-              <Sun size={13} className="shrink-0 text-[#FBBF24]" />
-              <input
-                type="range"
-                min={0}
-                max={100}
+              <Sun size={13.5} weight="Outline" className="shrink-0 text-[#FBBF24]" />
+              <SmoothSlider
                 value={state.brightness}
-                aria-label="Screen brightness"
-                onMouseDown={(e) => e.stopPropagation()}
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={(e) => e.stopPropagation()}
-                onInput={(e) => {
-                  e.stopPropagation()
-                  onBrightness(Number((e.target as HTMLInputElement).value))
-                }}
-                onChange={(e) => {
-                  e.stopPropagation()
-                  onBrightness(Number(e.target.value))
-                }}
-                className="h-[4px] min-w-0 flex-1 cursor-pointer accent-[#FBBF24]"
+                onChange={onBrightness}
+                fillColor="#FBBF24"
+                ariaLabel="Screen brightness"
               />
               <span className="w-[30px] shrink-0 text-right text-[10.5px] font-semibold tabular-nums text-white/70">
                 {state.brightness}%
@@ -309,7 +419,7 @@ export const AudioControl: React.FC<{
                 : 'text-white/50 hover:bg-white/[0.08] hover:text-white'
           }`}
         >
-          <DockIcon size={12.5} strokeWidth={2.2} />
+          <DockIcon size={13.5} weight="Outline" />
         </button>
       ) : (
         <RailButton
@@ -318,7 +428,7 @@ export const AudioControl: React.FC<{
           onClick={toggleOpen}
         >
           <span className={state.muted && !open ? 'text-[#FF453A]' : undefined}>
-            <DockIcon size={12} strokeWidth={2.2} />
+            <DockIcon size={12.5} weight="Outline" />
           </span>
         </RailButton>
       )}

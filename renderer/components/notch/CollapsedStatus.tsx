@@ -1,7 +1,7 @@
 import React from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { BatteryCharging, BatteryLow, Bluetooth, Bookmark, Camera, Check, Headphones, Mic, Sun, Volume1, Volume2, VolumeX, Wifi } from 'lucide-react'
-import { BellRinging } from '@phosphor-icons/react'
+import { Bell } from 'reicon-react'
 import { time12 } from '../../lib/time'
 import type { NowPlaying } from '../../hooks/useNowPlaying'
 import type { TaskStore } from '../../hooks/useTasks'
@@ -233,7 +233,7 @@ const Right: React.FC<{
             />
           )}
           <span className="relative grid h-[15px] w-[15px] place-items-center text-white/85">
-            <BellRinging size={12.5} weight={unread > 0 ? 'fill' : 'duotone'} />
+            <Bell size={13} weight={unread > 0 ? 'Filled' : 'Outline'} />
             {unread > 0 && (
               <span className="absolute -right-[5px] -top-[4px] min-w-[12px] rounded-full bg-[#FF453A] px-[3px] text-center text-[8px] font-bold leading-[12px] text-white tabular-nums">
                 {unread > 99 ? '99+' : unread}

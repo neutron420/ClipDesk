@@ -6,13 +6,15 @@ import os from 'os'
 import path from 'path'
 import type { AgentActivity, AgentKind, Session } from './agentSessions'
 
-export const agents: AgentKind[] = ['claude', 'codex', 'antigravity']
+/** Agents whose local configs support Clipdesk lifecycle hooks. Devin is discovered via CLI session logs. */
+export const agents: AgentKind[] = ['claude', 'codex', 'antigravity', 'grok']
 const exe = 'ClipdeskAgentHook.exe'
 const name = 'clipdesk-agents'
 const configPath = (kind: AgentKind) => {
   const home = os.homedir()
   if (kind === 'codex') return path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'hooks.json')
   if (kind === 'claude') return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json')
+  if (kind === 'grok') return path.join(process.env.GROK_HOME || path.join(home, '.grok'), 'hooks', 'clipdesk.json')
   return path.join(home, '.gemini', 'config', 'hooks.json')
 }
 const pipeName = () => {
@@ -56,6 +58,7 @@ export function configureAgent(kind: AgentKind, enabled: boolean) {
     if (Array.isArray(hooks) || typeof hooks !== 'object') throw new Error('Invalid hooks')
     const events = ['PermissionRequest', 'Stop', 'SessionStart', 'UserPromptSubmit']
     if (kind === 'claude') events.push('PostToolUse')
+    if (kind === 'grok') events.push('PreToolUse', 'PostToolUse')
     for (const event of events) {
       const groups = hooks[event] ?? []
       if (!Array.isArray(groups)) throw new Error('Invalid hook list')
@@ -81,6 +84,7 @@ export function configureAgent(kind: AgentKind, enabled: boolean) {
 }
 
 export function installed(kind: AgentKind) {
+  if (!agents.includes(kind)) return false
   try {
     const config = JSON.parse(readConfig(configPath(kind)).replace(/^\uFEFF/, ''))
     return Boolean(kind === 'antigravity' ? isOurs(config[name]?.Stop?.[0])
@@ -91,6 +95,7 @@ export function installed(kind: AgentKind) {
 interface Pending {
   session: Session
   question: NonNullable<AgentActivity['question']>
+  eventName: string
   suggestion?: unknown
   reply: (answer?: object) => void
 }
@@ -106,6 +111,15 @@ export function decide(id: string, choice: string) {
   if (choice === 'defer') return q.reply()
   if (choice !== 'allow' && choice !== 'deny' && choice !== 'always') throw new Error('Invalid choice')
   if (choice === 'always' && !q.suggestion) throw new Error('No project rule offered.')
+  if (q.eventName === 'PreToolUse') {
+    q.reply({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: choice === 'deny' ? 'deny' : 'allow',
+      },
+    })
+    return
+  }
   const decision = choice === 'always' ? { behavior: 'allow', updatedPermissions: [q.suggestion] } : { behavior: choice }
   q.reply({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } })
 }
@@ -149,7 +163,7 @@ export function startBridge(
         const kind = buffer.slice(0, split) as AgentKind
         const input = JSON.parse(buffer.slice(split + 1, buffer.indexOf('\0')))
         buffer = ''
-        const sid = input.session_id ?? input.conversationId
+        const sid = input.session_id ?? input.sessionId ?? input.conversationId
         if (!agents.includes(kind) || typeof sid !== 'string' || !/^[\w-]{1,128}$/.test(sid)) return finish()
         if (input.agent_id || (input.rootConversationId && input.rootConversationId !== sid)) return finish()
         const event = input.hook_event_name ?? input.hookEventName
@@ -159,7 +173,7 @@ export function startBridge(
         connections.set(id, session.cwd)
         const queued = messages.get(id)
         if (event === 'UserPromptSubmit' || event === 'SessionStart') messages.delete(id)
-        if (queued && (event === 'Stop' || (kind === 'claude' && event === 'PostToolUse'))) {
+        if (queued && (event === 'Stop' || ((kind === 'claude' || kind === 'grok') && event === 'PostToolUse'))) {
           messages.delete(id)
           if (queued.expires > Date.now() && (!queued.turnId || !input.turn_id || queued.turnId === input.turn_id)) {
             changed()
@@ -168,13 +182,14 @@ export function startBridge(
           }
         }
         changed()
-        if (event !== 'PermissionRequest' || !ask() || kind === 'antigravity') return finish()
-        const tool = input.tool_name
-        if (!['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'apply_patch'].includes(tool)) return finish()
-        const params = input.tool_input
+        const isApproval = event === 'PermissionRequest' || (kind === 'grok' && event === 'PreToolUse')
+        if (!isApproval || !ask() || kind === 'antigravity') return finish()
+        const tool = input.tool_name ?? input.toolName
+        if (!['Bash', 'PowerShell', 'Edit', 'Write', 'MultiEdit', 'apply_patch', 'shell', 'edit', 'write'].includes(tool)) return finish()
+        const params = input.tool_input ?? input.toolInput
         if (!params || typeof params !== 'object') return finish()
-        const command = ['Bash', 'PowerShell'].includes(tool)
-        const detail = command ? params.command : JSON.stringify(params, null, 2)
+        const command = ['Bash', 'PowerShell', 'shell'].includes(tool)
+        const detail = command ? (params.command ?? params.cmd) : JSON.stringify(params, null, 2)
         if (typeof detail !== 'string' || !detail.trim() || detail.length > 16000) return finish()
         const suggestion = kind === 'claude' && session.cwd && Array.isArray(input.permission_suggestions)
           ? input.permission_suggestions.find((s: any) => s.type === 'addRules' && s.behavior === 'allow'
@@ -187,7 +202,7 @@ export function startBridge(
           rule: suggestion ? tool + '(' + suggestion.rules[0].ruleContent + ')' : undefined,
           expires: Date.now() + 300000,
         }
-        questions.set(request, { session, question, suggestion, reply: finish })
+        questions.set(request, { session, question, eventName: event, suggestion, reply: finish })
         socket.setTimeout(300000)
         changed()
       } catch { finish() }

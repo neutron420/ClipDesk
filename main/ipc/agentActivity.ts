@@ -1,4 +1,4 @@
-import { BrowserWindow, dialog, ipcMain } from 'electron'
+import { BrowserWindow, clipboard, dialog, ipcMain } from 'electron'
 import { execFile, spawn } from 'child_process'
 import fs from 'fs'
 import os from 'os'
@@ -25,25 +25,45 @@ let scanning = false
 let lastScan = 0
 const executables: Partial<Record<AgentKind, string>> = {}
 
-function findCli(name: string) {
-  const dirs = [path.join(os.homedir(), '.local', 'bin'), ...(process.env.PATH || '').split(path.delimiter)]
-  return dirs.filter(d => /^[A-Z]:[\\/]/i.test(d) && path.resolve(d) !== process.cwd())
-    .map(d => path.join(d, name)).find(p => fs.existsSync(p))
+function findCli(...names: string[]) {
+  const dirs = [
+    path.join(os.homedir(), '.local', 'bin'),
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'npm') : '',
+    ...(process.env.PATH || '').split(path.delimiter),
+  ].filter(Boolean)
+  for (const dir of dirs) {
+    if (!/^[A-Z]:[\\/]/i.test(dir) || path.resolve(dir) === process.cwd()) continue
+    for (const name of names) {
+      const candidate = path.join(dir, name)
+      if (fs.existsSync(candidate)) return candidate
+    }
+  }
+  return undefined
 }
 
 async function entries(dir: string) {
   return fs.promises.readdir(dir, { withFileTypes: true }).catch(() => [])
 }
 
-interface Source { kind: AgentKind; sid: string; file: string; mtime: number; size: number }
+interface Source { kind: AgentKind; sid: string; file: string; mtime: number; size: number; sessionDir?: string }
+
+function grokRoot(home: string) {
+  return path.join(process.env.GROK_HOME || path.join(home, '.grok'), 'sessions')
+}
+
+function devinRoots(home: string) {
+  const list = [path.join(process.env.DEVIN_HOME || path.join(home, '.devin'), 'cli', 'sessions')]
+  if (process.env.APPDATA) list.push(path.join(process.env.APPDATA, 'devin', 'cli', 'sessions'))
+  return [...new Set(list)]
+}
 
 async function discover() {
   const home = os.homedir()
   const found: Source[] = []
-  async function add(kind: AgentKind, sid: string, file: string) {
+  async function add(kind: AgentKind, sid: string, file: string, sessionDir?: string) {
     if (!/^[\w-]{1,128}$/.test(sid)) return
     const stat = await fs.promises.lstat(file).catch(() => null)
-    if (stat?.isFile() && stat.mtimeMs >= Date.now() - recent) found.push({ kind, sid, file, mtime: stat.mtimeMs, size: stat.size })
+    if (stat?.isFile() && stat.mtimeMs >= Date.now() - recent) found.push({ kind, sid, file, mtime: stat.mtimeMs, size: stat.size, sessionDir })
   }
   // Resumed sessions can live under an older creation date.
   async function logs(kind: AgentKind, dir: string, depth: number): Promise<void> {
@@ -58,6 +78,29 @@ async function discover() {
       }
     }))
   }
+  async function scanGrok() {
+    const workspaces = await entries(grokRoot(home))
+    await Promise.all(workspaces.filter(d => d.isDirectory()).map(async ws => {
+      const wsDir = path.join(grokRoot(home), ws.name)
+      const dirs = await entries(wsDir)
+      await Promise.all(dirs.filter(d => d.isDirectory()).map(async d => {
+        const sDir = path.join(wsDir, d.name)
+        const updates = path.join(sDir, 'updates.jsonl')
+        const chat = path.join(sDir, 'chat_history.jsonl')
+        const target = fs.existsSync(updates) ? updates : chat
+        await add('grok', d.name, target, sDir)
+      }))
+    }))
+  }
+  async function scanDevin() {
+    await Promise.all(devinRoots(home).map(async root => {
+      const dirs = await entries(root)
+      await Promise.all(dirs.filter(d => d.isDirectory()).map(d => {
+        const sDir = path.join(root, d.name)
+        return add('devin', d.name, path.join(sDir, 'log.jsonl'), sDir)
+      }))
+    }))
+  }
   await Promise.all([
     logs('codex', path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'), 3),
     logs('claude', path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'), 1),
@@ -66,6 +109,8 @@ async function discover() {
       await Promise.all((await entries(root)).filter(d => d.isDirectory()).map(d =>
         add('antigravity', d.name, path.join(root, d.name, '.system_generated', 'logs', 'transcript.jsonl'))))
     }),
+    scanGrok(),
+    scanDevin(),
   ])
   found.sort((a, b) => b.mtime - a.mtime)
   const unique = new Map<string, Source>()
@@ -74,6 +119,35 @@ async function discover() {
     if (!unique.has(key) && (unique.size < 16 || messages.has(key))) unique.set(key, f)
   }
   return unique
+}
+
+function readSidecarJson(file: string, metaTag: string): string | null {
+  try {
+    if (!fs.existsSync(file)) return null
+    const parsed = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return JSON.stringify({ ...parsed, _meta: metaTag })
+    }
+  } catch {}
+  return null
+}
+
+function sidecarRecords(src: Source): { pre: string[]; post: string[] } {
+  const dir = src.sessionDir || path.dirname(src.file)
+  if (src.kind === 'grok') {
+    const pre: string[] = []
+    const post: string[] = []
+    const sum = readSidecarJson(path.join(dir, 'summary.json'), 'grok-summary')
+    if (sum) pre.push(sum)
+    const sig = readSidecarJson(path.join(dir, 'signals.json'), 'grok-signals')
+    if (sig) post.push(sig)
+    return { pre, post }
+  }
+  if (src.kind === 'devin') {
+    const meta = readSidecarJson(path.join(dir, 'meta.json'), 'devin-meta')
+    return { pre: meta ? [meta] : [], post: [] }
+  }
+  return { pre: [], post: [] }
 }
 
 async function update(id: string, src: Source) {
@@ -96,7 +170,8 @@ async function update(id: string, src: Source) {
     const s = resume && old ? old : newSession(kind, sid, mtime)
     if (!resume && old) s.cwd = old.cwd
     // Skip large attachments, command output and old turns before parsing JSON.
-    const records: string[] = []
+    const sidecars = sidecarRecords(src)
+    const records: string[] = [...sidecars.pre]
     let cursor = !resume && from ? data.indexOf(10) + 1 : 0
     while (cursor < end) {
       const newline = data.indexOf(10, cursor)
@@ -111,6 +186,7 @@ async function update(id: string, src: Source) {
       }
       cursor = next + 1
     }
+    records.push(...sidecars.post)
     appendLines(s, records, mtime)
     if (!s.cwd) s.cwd = connections.get(id) || ''
     s.project = path.basename(s.cwd)
@@ -137,15 +213,26 @@ function publish() {
       } else item.pending = queued.text
     }
     item.connected = connections.has(id)
-    const compatible = item.agent === 'claude' || (item.agent === 'antigravity' &&
-      cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep))
-    item.canResume = Boolean(snapshot.installed.includes(item.agent) && compatible && executables[item.agent] &&
-      cwd && /^[\da-f-]{36}$/i.test(sessionId) && item.status === 'completed')
+    const antigravityCli = item.agent === 'antigravity' && cache.get(id)?.file.includes(path.sep + 'antigravity-cli' + path.sep)
+    const resumableKind =
+      item.agent === 'claude' ||
+      item.agent === 'codex' ||
+      item.agent === 'grok' ||
+      item.agent === 'devin' ||
+      antigravityCli
+    item.canResume = Boolean(
+      resumableKind &&
+      executables[item.agent] &&
+      cwd &&
+      /^[\w-]{1,128}$/.test(sessionId) &&
+      item.status !== 'working' &&
+      (item.agent !== 'claude' && item.agent !== 'grok' && item.agent !== 'antigravity' || snapshot.installed.includes(item.agent)),
+    )
     if (resuming.has(id) && !q) { item.status = 'working'; item.canResume = false }
-    if (q || item.prompt || item.actions.length || item.answer || item.pending) visible.push(item)
+    if (q || item.prompt || item.actions.length || item.answer || item.commentary || item.pending) visible.push(item)
   }
   const rank = { waiting: 0, working: 1, completed: 2, stopped: 2 }
-  visible.sort((a,b) => rank[a.status] - rank[b.status] || b.updatedAt - a.updatedAt)
+  visible.sort((a, b) => rank[a.status] - rank[b.status] || b.updatedAt - a.updatedAt)
   const next = { ...snapshot, sessions: visible }
   const json = JSON.stringify(next)
   if (json === serialized) return
@@ -183,7 +270,7 @@ async function poll() {
         const s = sessions.get(id)
         if (!s) return
         const stat = await fs.promises.stat(entry.file)
-        await update(id, { kind: s.agent, sid: s.sessionId, file: entry.file, size: stat.size, mtime: stat.mtimeMs })
+        await update(id, { kind: s.agent, sid: s.sessionId, file: entry.file, size: stat.size, mtime: stat.mtimeMs, sessionDir: path.dirname(entry.file) })
       }))
     }
     publish()
@@ -200,11 +287,13 @@ function watchLogs() {
     path.join(process.env.CODEX_HOME || path.join(home, '.codex'), 'sessions'),
     path.join(process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'projects'),
     ...['antigravity', 'antigravity-cli', 'antigravity-ide'].map(folder => path.join(home, '.gemini', folder, 'brain')),
+    grokRoot(home),
+    ...devinRoots(home),
   ]) {
     if (watchers.has(root)) continue
     try {
       const watcher = fs.watch(root, { recursive: true }, (_, name) => {
-        if (!name?.endsWith('.jsonl')) return
+        if (!name?.endsWith('.jsonl') && !name?.endsWith('.json')) return
         const file = path.join(root, name)
         if (![...cache.values()].some(c => c.file === file)) lastScan = 0
       })
@@ -224,7 +313,7 @@ function openWindow(s: Session) {
   const script = USER32 + [
     '$name = $env:CLIP_AGENT',
     '$project = $env:CLIP_PROJECT',
-    '$wins = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -eq $name -or $_.ProcessName -in "Code","Cursor","WindowsTerminal","powershell","pwsh","cmd","wezterm-gui","alacritty","conhost") }',
+    '$wins = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -eq $name -or $_.ProcessName -in "Code","Cursor","Windsurf","Antigravity","WindowsTerminal","powershell","pwsh","cmd","wezterm-gui","alacritty","conhost") }',
     '$p = $wins | Where-Object { $project -and $_.MainWindowTitle -match [regex]::Escape($project) } | Select-Object -First 1',
     'if (!$p) { $p = $wins | Where-Object { $_.ProcessName -eq $name -or $_.MainWindowTitle -match [regex]::Escape($name) } | Select-Object -First 1 }',
     'if (!$p) { exit 1 }',
@@ -236,14 +325,24 @@ function openWindow(s: Session) {
     error => error ? reject(new Error('Could not focus a matching agent window.')) : resolve()))
 }
 
+function spawnCli(cli: string, args: string[], cwd: string) {
+  if (/\.cmd$/i.test(cli)) {
+    const shell = process.env.ComSpec || 'cmd.exe'
+    return spawn(shell, ['/d', '/c', cli, ...args], { cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+  }
+  return spawn(cli, args, { cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'] })
+}
+
 function resumeCli(s: Session, text: string) {
   const cli = executables[s.agent]
   if (!cli || !/^[A-Z]:[\\/]/i.test(s.cwd) || !fs.existsSync(s.cwd)) throw new Error('Open ' + s.label + ' to reply.')
-  const args = s.agent === 'claude' ? ['--resume', s.sessionId, '-p']
-    : ['--conversation', s.sessionId, '--disable-slash-commands', '--print']
-  const child = spawn(cli, args, {
-    cwd: s.cwd, windowsHide: true, stdio: ['pipe', 'ignore', 'ignore'],
-  })
+  const args =
+    s.agent === 'claude' ? ['--resume', s.sessionId, '-p']
+      : s.agent === 'codex' ? ['exec', 'resume', s.sessionId, '-']
+        : s.agent === 'grok' ? ['--resume', s.sessionId, '-p']
+          : s.agent === 'devin' ? ['--resume', s.sessionId, '-p']
+            : ['--conversation', s.sessionId, '--disable-slash-commands', '--print']
+  const child = spawnCli(cli, args, s.cwd)
   resuming.add(s.id)
   const finish = (failed: boolean) => {
     if (!resuming.delete(s.id)) return
@@ -258,8 +357,11 @@ function resumeCli(s: Session, text: string) {
 
 export function registerAgentActivityIpc() {
   snapshot.installed = agents.filter(installed)
-  executables.claude = findCli('claude.exe')
-  executables.antigravity = findCli('agy.exe')
+  executables.claude = findCli('claude.exe', 'claude.cmd')
+  executables.codex = findCli('codex.exe', 'codex.cmd')
+  executables.grok = findCli('grok.exe', 'grok.cmd')
+  executables.devin = findCli('devin.exe', 'devin.cmd')
+  executables.antigravity = findCli('agy.exe', 'agy.cmd')
   startBridge((kind, sid, cwd) => {
     if (!enabled() || !snapshot.installed.includes(kind)) return
     const s = sessions.get(kind + ':' + sid) ?? newSession(kind, sid, Date.now())
@@ -290,19 +392,27 @@ export function registerAgentActivityIpc() {
     }
     decide(id, choice)
   })
-  ipcMain.handle('agent:action', (_, id: string, action: string, text?: string, startedAt?: number) => {
+  ipcMain.handle('agent:action', async (_, id: string, action: string, text?: string, startedAt?: number) => {
     const s = sessions.get(id)
     const item = snapshot.sessions.find(x => x.id === id)
     if (!enabled() || !s || !item) throw new Error('Session unavailable.')
     if (action === 'open') return openWindow(s)
     if (action === 'cancel') { messages.delete(id); publish(); return }
     if (action !== 'send' || typeof text !== 'string' || !text.trim() || text.length > 8000) throw new Error('Invalid message.')
+    const trimmed = text.trim()
     if (s.startedAt !== startedAt || messages.has(id) || resuming.has(id)) throw new Error('Session changed. Check your message.')
     s.notice = undefined
     if (item.status === 'working' && connections.has(id)) {
-      messages.set(id, { text: text.trim(), expires: Date.now() + 1800000, turnId: s.turnId })
-    } else if (item.canResume) resumeCli(s, text.trim())
-    else throw new Error('Continue in the agent window.')
+      messages.set(id, { text: trimmed, expires: Date.now() + 1800000, turnId: s.turnId })
+    } else if (item.canResume) {
+      resumeCli(s, trimmed)
+    } else {
+      clipboard.writeText(trimmed)
+      s.notice = 'Copied reply to clipboard. Press Ctrl+V in ' + s.label + '.'
+      publish()
+      try { await openWindow(s) } catch {}
+      return undefined
+    }
     publish()
     return undefined
   })

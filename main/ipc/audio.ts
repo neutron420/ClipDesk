@@ -166,7 +166,7 @@ public class AudioHudBridge {
       int clamped = Math.Max(0, Math.Min(100, level));
       var searcher = new ManagementObjectSearcher("root\\\\wmi", "SELECT * FROM WmiMonitorBrightnessMethods");
       foreach (ManagementObject obj in searcher.Get()) {
-        obj.InvokeMethod("WmiSetBrightness", new object[] { (uint)1, (byte)clamped });
+        obj.InvokeMethod("WmiSetBrightness", new object[] { (uint)0, (byte)clamped });
         brightnessChecked = true;
         brightnessSupported = true;
       }

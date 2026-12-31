@@ -1,18 +1,60 @@
 import Head from 'next/head'
 import Link from 'next/link'
 import {
-  ArrowLeft, ArrowRight, Bell, Bookmark, Coffee, Cpu,
-  Download, Gauge, Layers, Sparkles, TerminalSquare,
+  ArrowLeft, Bell, Bookmark, Coffee, Cpu,
+  Download, Gauge, Layers, MessageSquare, Sparkles, TerminalSquare,
 } from 'lucide-react'
-import { DOWNLOAD_URL, REPO_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
+import { DOWNLOAD_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/SiteFooter'
 
 export const CHANGELOG_RELEASES = [
+  {
+    id: 'v1.0.8',
+    version: 'Clipdesk 1.0.8',
+    date: 'December 31, 2026',
+    dateTime: '2026-12-31',
+    latest: true,
+    summary: 'Grok Build and Devin in the notch, inline agent comments and replies, customizable dock apps, smooth view transitions, and Reicon controls.',
+    groups: [
+      {
+        id: 'new',
+        label: 'New features',
+        items: [
+          {
+            Icon: TerminalSquare,
+            title: 'Grok Build and Devin live in the notch',
+            body: 'Track active Grok Build and Devin sessions alongside Claude Code, Codex, and Antigravity with official brand logos, token counts, line diffs, and Grok PreToolUse command approvals directly from the notch.',
+          },
+          {
+            Icon: MessageSquare,
+            title: 'Agent comments & always-ready reply composer',
+            body: 'Read inline agent commentary, open a collapsible turn comments drawer, and reply or steer any running session directly from the Agents tab without switching windows.',
+          },
+          {
+            Icon: Layers,
+            title: 'Customizable dock apps (.exe & .lnk)',
+            body: 'Pin your favorite Windows apps or shortcuts directly in the dock strip, remove unused tiles on hover, and reorder apps from the notch picker or Settings.',
+          },
+        ],
+      },
+      {
+        id: 'improved',
+        label: 'Improvements',
+        items: [
+          {
+            Icon: Gauge,
+            title: 'Smooth sliders, Reicon controls & fluid panel crossfades',
+            body: 'Upgraded system volume and WMI brightness sliders to zero-delay pointer-captured scrubbing, migrated notch navigation to Reicon icons with CalendarDays for Week, and smoothed transitions across views.',
+          },
+        ],
+      },
+    ],
+  },
   {
     id: 'v1.0.6',
     version: 'Clipdesk 1.0.6',
     date: 'December 14, 2026',
     dateTime: '2026-12-14',
-    latest: true,
+    latest: false,
     summary: 'Production Windows installer, automatic updates, AI coding agents, Keep Awake lid support, and Notification inbox polish.',
     groups: [
       {
@@ -122,7 +164,7 @@ export default function ChangelogPage() {
 
           <header className="page-header">
             <h1>Changelog</h1>
-            <p>What’s new in Clipdesk, newest first. The desktop app checks GitHub Releases automatically.</p>
+            <p>What’s new in Clipdesk for Windows, newest first.</p>
           </header>
 
           <ol className="timeline">
@@ -140,11 +182,7 @@ export default function ChangelogPage() {
                   <div className="release-actions">
                     <a className="changelog-btn" href={DOWNLOAD_URL}>
                       <WindowsIcon size={13} />
-                      <span>Download 1.0.6</span>
-                    </a>
-                    <a className="changelog-text-link" href={REPO_URL + '/releases'} target="_blank" rel="noopener noreferrer">
-                      <span>View GitHub releases</span>
-                      <ArrowRight size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>Download 1.0.8</span>
                     </a>
                   </div>
                 )}

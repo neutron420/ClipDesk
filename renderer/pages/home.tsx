@@ -2,20 +2,20 @@ import React, { useEffect, useRef, useState } from 'react'
 import Head from 'next/head'
 import { motion } from 'motion/react'
 import {
-  BellRinging,
-  BookmarkSimple,
-  CaretLeft,
+  Bell,
+  Bookmark,
+  CalendarDays,
+  Category,
   ChartBar,
+  ChevronLeft,
   Coffee,
-  FrameCorners,
-  GearSix,
-  Kanban,
+  MaximizeSquare,
   MusicNotes,
   Paperclip,
-  SquaresFour,
-  TerminalWindow,
-  X,
-} from '@phosphor-icons/react'
+  Setting2,
+  TerminalSquare,
+  Xmark,
+} from 'reicon-react'
 import { NotchChassis, CHROME_X, CHROME_Y } from '../components/notch/NotchChassis'
 import { AmbientVideo } from '../components/notch/AmbientVideo'
 import { CollapsedStatus, FocusTimerSidePill, type Moment } from '../components/notch/CollapsedStatus'
@@ -56,14 +56,21 @@ import { useBookmarks, type BookmarkToastPayload } from '../hooks/useBookmarks'
 const headerSpring = { type: 'spring' as const, stiffness: 620, damping: 38, mass: 0.7 }
 
 /** Switchable top-bar destinations matching the reference header order and icon set. */
-const HEADER_TABS = [
-  { id: 'workspace', label: 'Workspace', text: 'Workspace' as string | undefined, icon: <SquaresFour size={13.5} weight="regular" />, hideIconInWide: true },
-  { id: 'desk', label: 'Week', text: 'Week' as string | undefined, icon: <Kanban size={13.5} weight="regular" />, hideIconInWide: true },
-  { id: 'files', label: 'Files', icon: <Paperclip size={13.5} weight="regular" />, hideIconInWide: false },
-  { id: 'bookmarks', label: 'Bookmarks', icon: <BookmarkSimple size={13.5} weight="regular" />, hideIconInWide: false },
-  { id: 'music', label: 'Spotify', icon: <MusicNotes size={13.5} weight="regular" />, hideIconInWide: false },
-  { id: 'insights', label: 'Insights', icon: <ChartBar size={13.5} weight="regular" />, hideIconInWide: false },
-  { id: 'agents', label: 'Agents', text: 'Agents', icon: <TerminalWindow size={15} weight="fill" />, hideIconInWide: false },
+const HEADER_TABS: Array<{
+  id: string
+  label: string
+  text?: string
+  Icon: typeof Category
+  size: number
+  activeFill: boolean
+}> = [
+  { id: 'workspace', label: 'Workspace', Icon: Category, size: 13.5, activeFill: false },
+  { id: 'desk', label: 'Week', Icon: CalendarDays, size: 13.5, activeFill: false },
+  { id: 'files', label: 'Files', Icon: Paperclip, size: 13.5, activeFill: false },
+  { id: 'bookmarks', label: 'Bookmarks', Icon: Bookmark, size: 13.5, activeFill: false },
+  { id: 'music', label: 'Spotify', Icon: MusicNotes, size: 13.5, activeFill: false },
+  { id: 'insights', label: 'Insights', Icon: ChartBar, size: 13.5, activeFill: false },
+  { id: 'agents', label: 'Agents', text: 'Agents', Icon: TerminalSquare, size: 14.5, activeFill: true },
 ]
 
 const SIZES: Record<string, { width: number; height: number }> = {
@@ -502,6 +509,7 @@ export default function HomePage() {
             )}
             expandedWidth={size.width}
             expandedHeight={size.height}
+            viewKey={view}
             keepOpen={holdOpen}
             belowSide="bottom"
             below={
@@ -511,6 +519,13 @@ export default function HomePage() {
                   mode={settings.deskApps ?? 'most'}
                   favorites={settings.favoriteApps ?? []}
                   onFavorites={(ids) => setSettings((s) => ({ ...s, favoriteApps: ids }))}
+                  onModeChange={(nextMode, seedFavorites) =>
+                    setSettings((s) => ({
+                      ...s,
+                      deskApps: nextMode,
+                      ...(seedFavorites !== undefined ? { favoriteApps: seedFavorites } : {}),
+                    }))
+                  }
                 />
               ) : undefined
             }
@@ -544,7 +559,7 @@ export default function HomePage() {
                             onClick={() => setView(view === 'awake' ? beforeAwake.current : 'workspace')}
                             className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.1] text-white/80 transition-colors hover:bg-white/[0.18] hover:text-white"
                           >
-                            <CaretLeft size={12} weight="bold" />
+                            <ChevronLeft size={13} />
                           </button>
                           {view !== 'awake' && <button
                             type="button"
@@ -556,7 +571,7 @@ export default function HomePage() {
                               isPinned ? 'bg-white text-black' : 'bg-white/[0.08] text-white/65 hover:text-white'
                             }`}
                           >
-                            <FrameCorners size={12} weight={isPinned ? 'fill' : 'regular'} />
+                            <MaximizeSquare size={12.5} weight={isPinned ? 'Filled' : 'Outline'} />
                           </button>}
                         </div>
 
@@ -564,14 +579,14 @@ export default function HomePage() {
                           <span aria-hidden className="size-[9px] rounded-full bg-white/[0.07]" />
                         ) : view === 'music' ? (
                           <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white/75">
-                            <MusicNotes size={12.5} weight="bold" className={isPlayingAudio ? 'text-white' : 'text-white/55'} />
+                            <MusicNotes size={13} weight="Outline" className={isPlayingAudio ? 'text-white' : 'text-white/55'} />
                             <span>Spotify</span>
                           </div>
                         ) : (
                           <div className="flex items-center gap-1.5 text-[11.5px] font-semibold text-white/80">
-                            <BellRinging
-                              size={12.5}
-                              weight={notif.summary.unreadCount > 0 ? 'fill' : 'bold'}
+                            <Bell
+                              size={13}
+                              weight={notif.summary.unreadCount > 0 ? 'Filled' : 'Outline'}
                               className={notif.summary.unreadCount > 0 ? 'text-amber-300' : 'text-white/65'}
                             />
                             <span>Notifications</span>
@@ -595,7 +610,7 @@ export default function HomePage() {
                               }}
                               className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.08] text-white/70 transition-colors hover:bg-white/[0.16] hover:text-white"
                             >
-                              <GearSix size={12.5} weight="regular" />
+                              <Setting2 size={13} weight="Outline" />
                             </button>
                           )}
                           <button
@@ -605,13 +620,13 @@ export default function HomePage() {
                             onClick={close}
                             className="grid h-[24px] w-[24px] place-items-center rounded-full bg-white/[0.1] text-white/80 transition-colors hover:bg-white/[0.18] hover:text-white"
                           >
-                            <X size={11.5} weight="bold" />
+                            <Xmark size={11.5} />
                           </button>
                         </div>
                       </div>
                     )
                   : ({ isPinned, togglePin, close }) => {
-                    const compactBar = size.width < 665
+                    const compactBar = size.width < 620
                     return (
                     <div
                       className={`flex w-full items-center justify-between ${compactBar ? 'gap-1' : 'gap-2'}`}
@@ -650,7 +665,7 @@ export default function HomePage() {
                                 : 'text-white/60 hover:bg-white/[0.08] hover:text-white'
                             }`}
                           >
-                            <FrameCorners size={12.5} weight={isPinned ? 'fill' : 'regular'} />
+                            <MaximizeSquare size={12.5} weight={isPinned ? 'Filled' : 'Outline'} />
                           </button>
 
                           <button
@@ -664,7 +679,7 @@ export default function HomePage() {
                                 : 'text-white/60 hover:bg-white/[0.08] hover:text-white'
                             }`}
                           >
-                            <Coffee size={13} weight={keepAwake ? 'fill' : 'regular'} />
+                            <Coffee size={13} weight={keepAwake ? 'Filled' : 'Outline'} />
                           </button>
                         </div>
                       </div>
@@ -674,8 +689,8 @@ export default function HomePage() {
                         <div className={`flex items-center rounded-[10px] border border-white/[0.08] bg-[#141416] ${compactBar ? 'gap-0 p-[2px]' : 'gap-0.5 p-[2.5px]'}`}>
                           {shownHeaderTabs.map((tab) => {
                             const active = view === tab.id
-                            const showText = Boolean(tab.text) && !compactBar && (view !== 'agents' || active)
-                            const showIcon = !tab.hideIconInWide || compactBar || view === 'agents'
+                            const showText = Boolean(tab.text) && !compactBar
+                            const TabIcon = tab.Icon
                             return (
                               <button
                                 key={tab.id}
@@ -702,7 +717,7 @@ export default function HomePage() {
                                   />
                                 )}
                                 <span className="relative z-10 flex items-center gap-1">
-                                  {showIcon && tab.icon}
+                                  <TabIcon size={tab.size} weight={tab.activeFill || active ? 'Filled' : 'Outline'} />
                                   {showText && tab.text}
                                 </span>
                               </button>
@@ -723,7 +738,7 @@ export default function HomePage() {
                             />
                           )}
 
-                          {/* Upgraded Notifications Bell */}
+                          {/* Notifications Bell */}
                           <button
                             type="button"
                             aria-label={notif.summary.unreadCount > 0 ? `Notifications · ${notif.summary.unreadCount}` : 'Notifications'}
@@ -738,9 +753,9 @@ export default function HomePage() {
                                   : 'text-white/75 hover:bg-white/[0.07] hover:text-white'
                             }`}
                           >
-                            <BellRinging
-                              size={13}
-                              weight={view === 'notifications' || notif.summary.unreadCount > 0 ? 'fill' : 'duotone'}
+                            <Bell
+                              size={13.5}
+                              weight={view === 'notifications' || notif.summary.unreadCount > 0 ? 'Filled' : 'Outline'}
                             />
                             {notif.summary.unreadCount > 0 && (
                               <span
@@ -766,7 +781,7 @@ export default function HomePage() {
                                 : 'text-white/55 hover:bg-white/[0.07] hover:text-white/95'
                             }`}
                           >
-                            <GearSix size={13} weight="regular" />
+                            <Setting2 size={13.5} weight={view === 'settings' ? 'Filled' : 'Outline'} />
                           </button>
                         </div>
 
@@ -780,7 +795,7 @@ export default function HomePage() {
                             compactBar ? 'h-[23px] w-[23px]' : 'h-[26px] w-[26px]'
                           }`}
                         >
-                          <X size={11} weight="bold" />
+                          <Xmark size={11.5} />
                         </button>
                       </div>
                     </div>
@@ -788,13 +803,7 @@ export default function HomePage() {
                 }
             }
             expandedContent={
-              <motion.div
-                key={view}
-                initial={{ opacity: 0.65, y: 2 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.08, ease: 'easeOut' }}
-                className="h-full"
-              >
+              <div className="h-full">
                   {view === 'agents' ? (
                     <AgentsView sessions={agents.sessions} installed={agents.installed} onSize={setAgentHeight} settings={agentSettings} />
                   ) : view === 'awake' ? (
@@ -903,7 +912,7 @@ export default function HomePage() {
                       minutes={settings.focusMinutes ?? 45}
                     />
                   )}
-              </motion.div>
+              </div>
             }
           >
             {(isOpen) =>
