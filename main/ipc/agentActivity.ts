@@ -6,7 +6,6 @@ import path from 'path'
 import { readStore } from '../store'
 import { agents, configureAgent, connections, decide, disconnect, installed, messages, questions, startBridge, stopBridge } from '../agentBridge'
 import { appendLines, newSession, type AgentActivity, type AgentKind, type AgentSnapshot, type Session } from '../agentSessions'
-import { USER32 } from './media'
 
 const enabled = () => readStore().settings.showAgentActivity !== false
 const ask = () => {
@@ -308,21 +307,117 @@ function unwatchLogs() {
   watchers.clear()
 }
 
-// Pass titles as data, never as part of a PowerShell command.
+const AGENT_OWN_PROCESSES: Record<AgentKind, string[]> = {
+  antigravity: ['Antigravity IDE', 'Antigravity', 'agy'],
+  claude: ['claude'],
+  codex: ['Codex', 'codex'],
+  grok: ['grok'],
+  devin: ['Devin', 'devin'],
+}
+
+const HOST_PROCESSES = [
+  'Antigravity IDE',
+  'Antigravity',
+  'Code',
+  'Code - Insiders',
+  'Cursor',
+  'Windsurf',
+  'WindowsTerminal',
+  'powershell',
+  'pwsh',
+  'cmd',
+  'wezterm-gui',
+  'alacritty',
+  'conhost',
+  'Warp',
+  'mintty',
+]
+
+export function agentWindowTargets(kind: AgentKind) {
+  return {
+    ownProcesses: AGENT_OWN_PROCESSES[kind] ?? [kind],
+    hostProcesses: [...new Set([...(AGENT_OWN_PROCESSES[kind] ?? [kind]), ...HOST_PROCESSES])],
+  }
+}
+
+const FOCUS_WINDOW_PS = [
+  "$ProgressPreference = 'SilentlyContinue'",
+  "Add-Type -TypeDefinition '",
+  'using System;',
+  'using System.Runtime.InteropServices;',
+  'public class ClipFocus {',
+  '  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);',
+  '  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);',
+  '  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);',
+  '  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);',
+  '  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();',
+  '  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr p);',
+  '  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);',
+  '  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();',
+  '}',
+  "'",
+  '$name = $env:CLIP_AGENT',
+  '$label = $env:CLIP_LABEL',
+  '$project = $env:CLIP_PROJECT',
+  "$own = @($env:CLIP_OWN -split '\\|' | Where-Object { $_ })",
+  "$hosts = @($env:CLIP_HOSTS -split '\\|' | Where-Object { $_ })",
+  '$all = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 }',
+  '$ownWins = $all | Where-Object { $_.ProcessName -in $own }',
+  '$hostWins = $all | Where-Object { $_.ProcessName -in $hosts }',
+  '$p = $null',
+  'if ($project) {',
+  '  $reProj = [regex]::Escape($project)',
+  '  $p = $ownWins | Where-Object { $_.MainWindowTitle -match $reProj } | Select-Object -First 1',
+  '  if (!$p) { $p = $hostWins | Where-Object { $_.MainWindowTitle -match $reProj } | Select-Object -First 1 }',
+  '}',
+  'if (!$p) { $p = $ownWins | Select-Object -First 1 }',
+  'if (!$p -and $label) {',
+  '  $reLabel = [regex]::Escape($label)',
+  '  $p = $hostWins | Where-Object { $_.MainWindowTitle -match $reLabel } | Select-Object -First 1',
+  '}',
+  'if (!$p -and $name) {',
+  '  $reName = [regex]::Escape($name)',
+  '  $p = $hostWins | Where-Object { $_.MainWindowTitle -match $reName } | Select-Object -First 1',
+  '}',
+  'if (!$p) { exit 1 }',
+  '$h = $p.MainWindowHandle',
+  'if ([ClipFocus]::IsIconic($h)) { [void][ClipFocus]::ShowWindow($h, 9) }',
+  '$ok = [ClipFocus]::SetForegroundWindow($h)',
+  'if (!$ok) {',
+  '  $fg = [ClipFocus]::GetForegroundWindow()',
+  '  $fgThread = if ($fg -ne [IntPtr]::Zero) { [ClipFocus]::GetWindowThreadProcessId($fg, [IntPtr]::Zero) } else { [uint32]0 }',
+  '  $curThread = [ClipFocus]::GetCurrentThreadId()',
+  '  if ($fgThread -and $fgThread -ne $curThread) {',
+  '    [void][ClipFocus]::AttachThreadInput($curThread, $fgThread, $true)',
+  '    [void][ClipFocus]::BringWindowToTop($h)',
+  '    $ok = [ClipFocus]::SetForegroundWindow($h)',
+  '    [void][ClipFocus]::AttachThreadInput($curThread, $fgThread, $false)',
+  '  } else {',
+  '    [void][ClipFocus]::BringWindowToTop($h)',
+  '    $ok = [ClipFocus]::SetForegroundWindow($h)',
+  '  }',
+  '}',
+  'if (!$ok) { exit 1 }',
+].join('\n')
+
+// Pass window names and titles via env, never interpolated into PowerShell code.
 function openWindow(s: Session) {
-  const script = USER32 + [
-    '$name = $env:CLIP_AGENT',
-    '$project = $env:CLIP_PROJECT',
-    '$wins = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -eq $name -or $_.ProcessName -in "Code","Cursor","Windsurf","Antigravity","WindowsTerminal","powershell","pwsh","cmd","wezterm-gui","alacritty","conhost") }',
-    '$p = $wins | Where-Object { $project -and $_.MainWindowTitle -match [regex]::Escape($project) } | Select-Object -First 1',
-    'if (!$p) { $p = $wins | Where-Object { $_.ProcessName -eq $name -or $_.MainWindowTitle -match [regex]::Escape($name) } | Select-Object -First 1 }',
-    'if (!$p) { exit 1 }',
-    '[void][W]::ShowWindow($p.MainWindowHandle, 9)',
-    'if (![W]::SetForegroundWindow($p.MainWindowHandle)) { exit 1 }',
-  ].join('\n')
-  return new Promise<void>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script],
-    { windowsHide: true, timeout: 7000, env: { ...process.env, CLIP_AGENT: s.agent, CLIP_PROJECT: s.project || '' } },
-    error => error ? reject(new Error('Could not focus a matching agent window.')) : resolve()))
+  const { ownProcesses, hostProcesses } = agentWindowTargets(s.agent)
+  const encoded = Buffer.from(FOCUS_WINDOW_PS, 'utf16le').toString('base64')
+  return new Promise<void>((resolve, reject) => execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encoded],
+    {
+      windowsHide: true,
+      timeout: 7000,
+      env: {
+        ...process.env,
+        CLIP_AGENT: s.agent,
+        CLIP_LABEL: s.label,
+        CLIP_PROJECT: s.project || '',
+        CLIP_OWN: ownProcesses.join('|'),
+        CLIP_HOSTS: hostProcesses.join('|'),
+      },
+    },
+    error => error ? reject(new Error('Could not focus a matching ' + s.label + ' window.')) : resolve()))
 }
 
 function spawnCli(cli: string, args: string[], cwd: string) {
@@ -410,7 +505,12 @@ export function registerAgentActivityIpc() {
       clipboard.writeText(trimmed)
       s.notice = 'Copied reply to clipboard. Press Ctrl+V in ' + s.label + '.'
       publish()
-      try { await openWindow(s) } catch {}
+      try {
+        await openWindow(s)
+      } catch {
+        s.notice = 'Copied reply to clipboard. Open ' + s.label + ' and press Ctrl+V.'
+        publish()
+      }
       return undefined
     }
     publish()

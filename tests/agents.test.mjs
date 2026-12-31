@@ -129,6 +129,12 @@ test('Agent session parser handles Antigravity tags, Codex/Claude transcripts, d
     assert.equal(devin.actions[0].target, 'npm run migrate')
     assert.equal(devin.status, 'completed')
     assert.equal(devin.answer, 'Migration passed.')
+
+    // 7. Windows process targets include Antigravity IDE and host terminals
+    const activity = await h.load('main/ipc/agentActivity.ts')
+    const agTargets = activity.agentWindowTargets('antigravity')
+    assert.equal(agTargets.ownProcesses.includes('Antigravity IDE'), true)
+    assert.equal(agTargets.hostProcesses.includes('WindowsTerminal'), true)
   } finally {
     h.cleanup()
   }

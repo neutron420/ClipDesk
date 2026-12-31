@@ -8,11 +8,37 @@ import { DOWNLOAD_URL, SiteFooter, SiteNav, WindowsIcon } from '../components/Si
 
 export const CHANGELOG_RELEASES = [
   {
+    id: 'v1.0.9',
+    version: 'Clipdesk 1.0.9',
+    date: 'December 31, 2026',
+    dateTime: '2026-12-31',
+    latest: true,
+    summary: 'Reliable Antigravity IDE window focusing on replies, cleanly formatted agent markdown responses, full-width Show more reading mode, and cleaner header controls.',
+    groups: [
+      {
+        id: 'improved',
+        label: 'Improvements',
+        items: [
+          {
+            Icon: TerminalSquare,
+            title: 'Antigravity IDE window focusing & reply handoff',
+            body: 'Updated agent window matching to detect Antigravity IDE directly on Windows, preserve maximized windows, and focus the IDE reliably when replying from the notch.',
+          },
+          {
+            Icon: MessageSquare,
+            title: 'Formatted agent answers & full-width Show more view',
+            body: 'Rendered clean bold, inline code, links, and headings inside the Agents tab while expanding Show more to a readable full-width layout with tidier header controls.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: 'v1.0.8',
     version: 'Clipdesk 1.0.8',
     date: 'December 31, 2026',
     dateTime: '2026-12-31',
-    latest: true,
+    latest: false,
     summary: 'Grok Build and Devin in the notch, inline agent comments and replies, customizable dock apps, smooth view transitions, and Reicon controls.',
     groups: [
       {
@@ -182,7 +208,7 @@ export default function ChangelogPage() {
                   <div className="release-actions">
                     <a className="changelog-btn" href={DOWNLOAD_URL}>
                       <WindowsIcon size={13} />
-                      <span>Download 1.0.8</span>
+                      <span>Download {release.version.replace(/^Clipdesk\s+/, '')}</span>
                     </a>
                   </div>
                 )}
