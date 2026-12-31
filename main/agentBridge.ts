@@ -236,7 +236,7 @@ export function injectConsoleInput(pid: number, text: string): Promise<boolean> 
   const helper = resolveCliHelperExe()
   if (!helper || !fs.existsSync(helper)) return Promise.resolve(false)
   return new Promise<boolean>(resolve => {
-    const child = execFile(helper, ['--inject', String(pid)], { windowsHide: true, timeout: 6000 }, error => {
+    const child = execFile(helper, ['--inject', String(pid)], { windowsHide: true, timeout: 8000 }, error => {
       resolve(!error)
     })
     child.stdin?.on('error', () => resolve(false))

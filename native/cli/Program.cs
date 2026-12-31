@@ -187,9 +187,15 @@ internal static class ClipdeskCli
         public ushort wRepeatCount;
         public ushort wVirtualKeyCode;
         public ushort wVirtualScanCode;
-        public char UnicodeChar;
+        public ushort UnicodeChar;
         public uint dwControlKeyState;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern short VkKeyScanW(char ch);
+
+    [DllImport("user32.dll")]
+    private static extern uint MapVirtualKeyW(uint uCode, uint uMapType);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct PROCESS_BASIC_INFORMATION
@@ -421,17 +427,33 @@ internal static class ClipdeskCli
         for (int i = 0; i < text.Length; i++)
         {
             char c = text[i];
-            ushort vk = c == '\r' ? (ushort)0x0D : (ushort)0;
-            ushort sc = c == '\r' ? (ushort)0x1C : (ushort)0;
+            ushort vk = 0;
+            ushort sc = 0;
+            uint ctl = controlState;
+            if (c == '\r')
+            {
+                vk = 0x0D;
+                sc = 0x1C;
+            }
+            else if (controlState == 0)
+            {
+                short vks = VkKeyScanW(c);
+                if (vks != -1 && (vks & 0x600) == 0)
+                {
+                    vk = (ushort)(vks & 0xFF);
+                    sc = (ushort)MapVirtualKeyW(vk, 0);
+                    if ((vks & 0x100) != 0) ctl = 0x0010u;
+                }
+            }
             recs[i * 2] = new INPUT_RECORD
             {
                 EventType = 1,
-                KeyEvent = new KEY_EVENT_RECORD { bKeyDown = 1, wRepeatCount = 1, wVirtualKeyCode = vk, wVirtualScanCode = sc, UnicodeChar = c, dwControlKeyState = controlState }
+                KeyEvent = new KEY_EVENT_RECORD { bKeyDown = 1, wRepeatCount = 1, wVirtualKeyCode = vk, wVirtualScanCode = sc, UnicodeChar = (ushort)c, dwControlKeyState = ctl }
             };
             recs[i * 2 + 1] = new INPUT_RECORD
             {
                 EventType = 1,
-                KeyEvent = new KEY_EVENT_RECORD { bKeyDown = 0, wRepeatCount = 1, wVirtualKeyCode = vk, wVirtualScanCode = sc, UnicodeChar = c, dwControlKeyState = controlState }
+                KeyEvent = new KEY_EVENT_RECORD { bKeyDown = 0, wRepeatCount = 1, wVirtualKeyCode = vk, wVirtualScanCode = sc, UnicodeChar = (ushort)c, dwControlKeyState = ctl }
             };
         }
         return WriteConsoleEvents(hConIn, recs);
@@ -461,10 +483,15 @@ internal static class ClipdeskCli
             var lines = normalized.Split('\n');
             for (int i = 0; i < lines.Length; i++)
             {
-                if (i > 0 && !SendConsoleChars(hConIn, "\r", 0x0010)) return 5;
+                if (i > 0)
+                {
+                    if (!SendConsoleChars(hConIn, "\r", 0x0010)) return 5;
+                    Thread.Sleep(25);
+                }
                 if (!SendConsoleChars(hConIn, lines[i], 0)) return 5;
             }
-            Thread.Sleep(55);
+            // Wait past TUI paste-burst timers (e.g. Codex/Ink) so Enter submits instead of inserting a newline.
+            Thread.Sleep(280);
             if (!SendConsoleChars(hConIn, "\r", 0)) return 5;
             return 0;
         }
@@ -728,7 +755,7 @@ internal static class ClipdeskCli
             ? "\x1b[200~" + normalized + "\x1b[201~"
             : normalized;
         WriteInputBytes(utf8.GetBytes(payload));
-        Thread.Sleep(55);
+        Thread.Sleep(280);
         WriteInputBytes(new byte[] { 0x0d });
     }
 
