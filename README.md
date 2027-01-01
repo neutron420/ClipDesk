@@ -9,9 +9,9 @@
 Turn the top edge of your Windows 10/11 screen into an always-ready productivity hub — with live AI coding-agent control, Keep Awake power control, notification history, Spotify & SMTC media controls, Volume/Brightness HUD, Focus timer & Week Kanban, Bookmarks, and a drag-and-drop File Shelf.
 
 <p>
-  <a href="https://github.com/neutron420/ClipDesk/releases/download/1.0.6/Clipdesk-Setup-1.0.6.exe"><img src="https://img.shields.io/badge/Download_Windows_Installer_(.exe)-0078D6?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows Installer (.exe)" /></a>
-  <a href="https://apps.microsoft.com/detail/9NJRKGSLG9LQ"><img src="https://img.shields.io/badge/Microsoft_Store-Clipdesk_Notch-107C10?style=for-the-badge&logo=microsoftstore&logoColor=white" alt="Get it from Microsoft Store" /></a>
-  <a href="https://github.com/neutron420/ClipDesk/releases"><img src="https://img.shields.io/badge/GitHub_Releases-v1.0.6-18181b?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Releases" /></a>
+  <a href="https://github.com/neutron420/ClipDesk/releases/download/1.0.6/Clipdesk-Setup-1.0.6.exe"><img src="https://img.shields.io/badge/Download_Windows_Installer_(.exe)-0078D6?style=plastic&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0wIDMuNDQ5TDkuNzUgMi4xdjkuNDUxSDBtMTAuOTQ5LTkuNjAyTDI0IDB2MTEuNEgxMC45NDlNMCAxMi42aDkuNzV2OS40NTFMMCAyMC42OTlNMTAuOTQ5IDEyLjZIMjRWMjRsLTEyLjktMS44MDEiLz48L3N2Zz4%3D" alt="Download Windows Installer (.exe)" /></a>
+  <a href="https://apps.microsoft.com/detail/9NJRKGSLG9LQ"><img src="https://img.shields.io/badge/Microsoft_Store-Clipdesk_Notch-107C10?style=plastic&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0id2hpdGUiPjxwYXRoIGQ9Ik0xNi41IDZWNC41QTQuNSA0LjUgMCAwIDAgNy41IDQuNVY2SDN2MTVhMiAyIDAgMCAwIDIgMmgxNGEyIDIgMCAwIDAgMi0yVjZoLTQuNVptLTctMS41YTIuNSAyLjUgMCAwIDEgNSAwVjZoLTVWNC41Wk04LjI1IDExLjI1aDN2M2gtM3YtM1ptNC41IDBoM3YzaC0zdi0zem0tNC41IDQuNWgzdjNoLTN2LTN6bTQuNSAwaDN2M2gtM3YtM3oiLz48L3N2Zz4%3D" alt="Get it from Microsoft Store" /></a>
+  <a href="https://github.com/neutron420/ClipDesk/releases"><img src="https://img.shields.io/badge/GitHub_Releases-v1.0.6-18181b?style=plastic&logo=github&logoColor=white" alt="GitHub Releases" /></a>
 </p>
 
 <p>
